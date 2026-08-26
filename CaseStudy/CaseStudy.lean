@@ -39,14 +39,14 @@ Term.isZero : Term → Term
 -/
 #guard_msgs in
 #print Term
-
+set_option linter.unusedVariables false
 fn countNodes: Term → Nat := Boolean.countNodes |+ Nat.countNodes |+ STLC.countNodes
 | Term.isZero t => 1 + countNodes t
-| Term.App a b => 1 + countNodes a  + countNodes b
-| Term.Abs _ _ b => 2 + countNodes b
-| Term.Pred t => 1 + countNodes t
-| Term.Succ t => 1 + countNodes t
-| Term.If c t e => 1 + countNodes c + countNodes t + countNodes e
+--| Term.App a b => 1 + countNodes a  + countNodes b
+--| Term.Abs _ _ b => 2 + countNodes b
+--| Term.Pred t => 1 + countNodes t
+--| Term.Succ t => 1 + countNodes t
+--| Term.If c t e => 1 + countNodes c + countNodes t + countNodes e
 
 /--
 info:

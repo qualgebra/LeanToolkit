@@ -26,7 +26,7 @@ structure Fn where
   name: Name
   type: Expr
   body: Expr
-  alts: Array (Syntax × Syntax)
+  alts: Array (TSyntax `term × TSyntax `term)
 
 def adjustType (env: Environment) (t: Expr) (subs: List (Name × Name)): Expr :=
   t.replace λ e ↦
@@ -123,7 +123,36 @@ def getFnVals': TSyntax `functions → TermElabM (List Name)
        return x ++ y
 | _ => return  []
 
-def getFnVals (lhs: Name) (stx: TSyntax `functions) (subs: List (Name × Name)): CommandElabM (List Fn × Expr) := do
+/-
+  normalizes a syntactic pattern by replacing dot-notation application
+  (e.g., x.foo) into a plain application (foo x).
+-/
+
+partial def normalizePattern (tname: Name) (f: Syntax): Syntax :=
+  let normalizeHead (s: Syntax) :=
+    let id := s.getId
+    mkIdent <| if id.components.length == 1 then tname.append id else id
+  if f.isOfKind `Lean.Parser.Term.app then
+    let t := f.getArg 0
+    let args := (f.getArg 1).asNode.getArgs
+    if t.isOfKind `Lean.Parser.Term.proj then
+      --mkNode `Lean.Parser.Term.app
+      Syntax.mkApp
+        (normalizeHead (t.getArg 2))
+        (TSyntaxArray.mk <| #[t.getArg 0] ++ args)
+    else Syntax.mkApp
+      (normalizeHead t)
+      (args.map (TSyntax.mk ∘ (normalizePattern tname)))
+  else if f.isOfKind `Lean.Parser.Term.proj then
+    let a: TSyntax `term := TSyntax.mk <| f.getArg 0
+    --let id' := f.getArg 2 |> Syntax.getId
+    let id := normalizeHead (f.getArg 2)
+    let b: TSyntax `term := Syntax.mkApp id #[]
+    Syntax.mkApp b #[a]
+  else
+    f.modifyArgs λ as ↦ (as.map (normalizePattern tname))
+
+def getFnVals (tname lhs: Name) (stx: TSyntax `functions) (subs: List (Name × Name)): CommandElabM (List Fn × Expr) := do
   let fs' ← liftTermElabM <| getFnVals' stx
   let fs := List.eraseDups fs'
   --logInfo m!"functions: {fs}"
@@ -143,7 +172,12 @@ def getFnVals (lhs: Name) (stx: TSyntax `functions) (subs: List (Name × Name)):
 
     let alts' ← liftTermElabM <| extractAlts f' ((← getConstInfo o).value!) subs
     let alts ← alts'.mapM λ x ↦ do
-      return (((x.getArg 1).getArg 0).getArg 0, x.getArg 3)
+      let p' := ((x.getArg 1).getArg 0).getArg 0
+      let p := normalizePattern tname p'
+      --logInfo m!"normalizing {p'} into {p}"
+      let a: TSyntax `term := TSyntax.mk p
+      let b: TSyntax `term := TSyntax.mk (x.getArg 3)
+      return (a,b)
 
     --logInfo m!"found alts: {alts}"
     let t := /-adjustType-/ (← getConstInfo f').type --subs
@@ -162,12 +196,12 @@ def getFnVals (lhs: Name) (stx: TSyntax `functions) (subs: List (Name × Name)):
 
 open Parser.Term
 
-def findSubFunction(fns: List Fn) (source: InductiveVal): MetaM (Option Fn) := do
+def findSubFunction(fns: List Fn) (source: Name): MetaM (Option Fn) := do
   if h: fns.length = 1 then pure (fns[0]) else
   fns.findM? λ f ↦ do
     if h: f.type.isForall then
       let firstArg := f.type.forallDomain h
-      let n := Lean.mkConst source.name []
+      let n := Lean.mkConst source []
       --logInfo m!"matching {firstArg} with {n}"
       Meta.isDefEq n firstArg
     else pure false
@@ -192,38 +226,38 @@ def abstractConstructor(c: TracedConstructor): MetaM (TSyntax `term × TSyntaxAr
 --             cs.tail.foldr
 --               λ c cs ↦ `(term| $(mkIdent c) $cs*)
 --            `(term| $cs.head)
+partial def getSyntaxHead (s: Syntax): Syntax :=
+  if s.hasArgs then getSyntaxHead (s.getArg 0) else s
+
 def findRhs (fn: Fn) (ctor: Name): TermElabM (TSyntax `term × TSyntax `term) := do
   let some r ← fn.alts.findM? λ a ↦ do
-          let r := (a.1.getArg 0).getId
-          let x := r.componentsRev.head! == ctor
-          --logInfo m!"matching against {r}"
-          return x --(x.getId == ctor)
+    let p := a.1.raw
+    --let p ← normalizeTerm p'
+    --logInfo m!"pattern: {p} - {p.getArgs.map Syntax.getKind}"
+    let h := getSyntaxHead p
+    let x := h.find? λ y ↦ ctor.isSuffixOf y.getId
+    --logInfo m!"matching {ctor} against {p} - {h} - {x}"
+    return x.isSome --(x.getId == ctor)
     | throwError "constructor {ctor} not found in {fn.name}"
-  return (TSyntax.mk r.1, TSyntax.mk r.2)
+  return r
 
-def generateMatchAlts(rec: Bool) (s: SuperType) (fns: List Fn) (ps: TSyntaxArray `ident): TermElabM (TSyntaxArray `Lean.Parser.Term.matchAlt) := do
-  let cs := if rec then s.cs else s.cs.filter (not ∘ isRecursiveConstructor)
+def generateAltFor (fns: List Fn) (c: TracedConstructor): TermElabM (TSyntax `Lean.Parser.Term.matchAlt) := do
+  let some f ← findSubFunction fns c.source.name | throwError "Function with matching source not found."
+  --logInfo m!"sub-function: {f.name}"
+  let (lh, rh) ← findRhs f c.name
+  --logInfo m!"\t matched {c.name} with {lh} => {rh}"
+  `(matchAltExpr| | $lh => $rh)
+
+def generateMatchAlts (s: SuperType) (fns: List Fn) (ps: TSyntaxArray `ident): TermElabM (TSyntaxArray `Lean.Parser.Term.matchAlt) := do
+  let cs := /-if rec then s.cs else-/ s.cs.filter (not ∘ isRecursiveConstructor)
   let alts ← cs.mapM λ c ↦ do
     --logInfo m!"constructor: {c.name} - {s.type}"
     --let cnsTerm := mkIdent c.name
-    let some f ← findSubFunction fns c.source | throwError "Function with matching source not found."
+    let some f ← findSubFunction fns c.source.name | throwError "Function with matching source not found."
     let (lhs,_) ← abstractConstructor c
     --let mut rhs: TSyntax `term ← `(none)
-    if isRecursiveConstructor c then
-      --let o := mkIdent `Ops.Term.Neg
-      --let stx ← `(∀ x', ($(mkIdent f.name) ($o x')))
-      --let e ← elabTerm stx none
-      --let e' ← forallTelescope e λ _ e ↦ Lean.Core.betaReduce e
-      --let e' ←  Lean.Core.betaReduce e
-      --logInfo m!"{stx} - beta reduced: {e} - {e'}"
-      --let p ← elabTerm lhs none
-      --let e := Expr.beta (Expr.const f.name []) #[p]
-      let (lh, rh) ← findRhs f c.name --PrettyPrinter.delab e'
-      --logInfo m!"lhs-rhs: {lh} => {rh}"
-      `(matchAltExpr| | $lh => $rh)
-    else
-      let rhs ← `($(mkIdent f.name) $ps* ($lhs))
-      `(matchAltExpr| | $lhs => $rhs)
+    let rhs ← `($(mkIdent f.name) $ps* ($lhs))
+    `(matchAltExpr| | $lhs => $rhs)
 
   pure <| TSyntaxArray.mk alts.toArray
 
@@ -231,7 +265,100 @@ def checkTypeCompat: Expr → Expr → TermElabM Bool
 | .forallE _ t₁ _ _, .forallE _ t₂ _ _ => do return (← Meta.isDefEq t₁ t₂) || (← checkTypeCompat t₁ t₂)
 | t₁, t₂ => t₁.isSubtypeOf t₂
 
-def elabFn (rec:Bool) (d:TSyntax `ident) (sig':TSyntax `Lean.Parser.Command.optDeclSig) (fs':TSyntax `functions) (as:TSyntaxArray `altT) : CommandElabM Unit := do
+def extractMissingAlts (msg: String): List Name :=
+  (msg.split (. == '\n')).toList
+      |> (List.filter (String.Slice.startsWith . '('))
+      |> (List.map λ s ↦ (String.Slice.split s Char.isWhitespace).toList.head!)
+      |> (List.map λ s ↦ (s.drop 1).toString)
+      |> List.map String.toName
+
+def findCtor (t: SuperType) (n: Name): CommandElabM TracedConstructor := do
+  --logInfo m!"constructors: {t.cs.map TracedConstructor.name}"
+  let some c := t.cs.find? λ x ↦ x.name == n.componentsRev.head! | throwError "Can't find constructor {n}"
+  --logInfo m!"matching {n} with {c.name}"
+  return c
+
+def isMissingCaseMsg (m: Message): CommandElabM Bool := do
+  let s ← m.toString
+  return s.contains "Missing cases"
+
+def isSomeOtherError (m: Message): CommandElabM Bool := do
+  let s ← m.toString
+  return s.contains "error" && !(← isMissingCaseMsg m)
+
+partial def runSumCommand
+  (s: SuperType)
+  (fns: List Fn)
+  (d:TSyntax `ident)
+  (sig:TSyntax `term)
+  (ps: Array Ident)
+  (v: Ident)
+  (alts: TSyntaxArray `Lean.Parser.Term.matchAlt)
+: CommandElabM Unit := do
+  let body ← `(fun $ps* => match $v:ident with $alts:matchAlt*)
+  let cmd ← `(def $d : $sig := $body)
+  let cmdState ← get
+  modify λ s ↦ {s with messages := {} }
+
+  try
+    elabCommand cmd
+    logInfo m!"elaborated {cmd}"
+  catch e =>
+    logInfo m!"error: {e.toMessageData}"
+    throw e
+  finally
+    let newMessages' := (← get).messages.toArray
+    modify λ _ ↦ cmdState
+    logInfo m!"in finally!"
+    let _ ← newMessages'.mapM λ m ↦ do
+      let s ← liftIO <| m.toString
+      logInfo m!"msg: {s}"
+    if (← newMessages'.anyM isSomeOtherError) then
+      logInfo m!"syntax error!"
+    else
+      let newMessages ← newMessages'.filterM isMissingCaseMsg
+      if newMessages.size == 1 then
+        --logInfo m!"elaborated: {cmd}"
+        let m ← newMessages[0]!.toString
+        logInfo m!"message: {m}"
+        let r ← (extractMissingAlts m).mapM (findCtor s)
+        let as ← liftTermElabM <| r.mapM (generateAltFor fns)
+        runSumCommand s fns d sig ps v (alts ++ as)
+      else logInfo m!"no errors!"
+  return ()
+
+/-
+partial def runSumCommand
+  (s: SuperType)
+  (fns: List Fn)
+  (d:TSyntax `ident)
+  (sig:TSyntax `term)
+  (ps: Array Ident)
+  (v: Ident)
+  (alts': TSyntaxArray `Lean.Parser.Term.matchAlt)
+: CommandElabM Bool := do
+  let alts ←
+    if h: rem = [] then
+      pure alts'
+    else
+      let x ← liftTermElabM <| generateAltFor fns (rem.head h)
+      pure <| alts'.append [x].toArray
+
+  let body ← `(fun $ps* => match $v:ident with $alts:matchAlt*)
+  let cmd ← `(def $d : $sig := $body)
+  let remaining ← runAndCatchMsgs s cmd
+  logInfo m!"remaining alts: {remaining.map TracedConstructor.name}"
+
+  if rem.isEmpty then
+    if ! remaining.isEmpty then
+      runSumCommand s fns d sig ps v alts remaining
+    else return true
+  else
+    runSumCommand s fns d sig ps v alts rem.tail
+-/
+
+
+def elabFn (d:TSyntax `ident) (sig':TSyntax `Lean.Parser.Command.optDeclSig) (fs':TSyntax `functions) (as:TSyntaxArray `altT) : CommandElabM Unit := do
   let ns ← getCurrNamespace
   withNamespace ns do
   let lhs := d.getId
@@ -242,51 +369,46 @@ def elabFn (rec:Bool) (d:TSyntax `ident) (sig':TSyntax `Lean.Parser.Command.optD
   let (params', some ret') := expandOptDeclSig sig' | throwError "Function return type missing."
   let params: TSyntaxArray `Lean.Parser.Term.bracketedBinder := TSyntaxArray.mk params'.getArgs
   let ret: TSyntax `term := TSyntax.mk ret'
-  let sig ← `(∀ $params:bracketedBinder* , $ret)
+  let sig ←
+    if params.size > 0 then
+      `(∀ $params:bracketedBinder* , $ret)
+    else `($ret)
 
-  --logInfo m!"params: {params} - ret: {ret} - sig: {sig}"
   let expectedType ← liftTermElabM <| elabType sig
-  --logInfo m!"expected type: {expectedType}"
+  let (_, argTypes) ← typeToArgs expectedType
+  let some idx ← liftTermElabM <| argTypes.findIdxM? (isInductive ∘ Expr.constName!) | throwError "No inductive parameters."
+  let t := argTypes[idx]!
+  let some s ← liftTermElabM <| findSuperType t | throwError "Type {t} is not a super-type."
+  let (fs, t') ← getFnVals s.name lhs fs' subs.toList
+  if argTypes.isEmpty then
+    throwError m!"Bogus function type {t'}"
 
-  let (fs, t') ← getFnVals lhs fs' subs.toList
+  let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
+  let v ← liftTermElabM <| mkFreshIdent sig
+  let ps := leadingParams.append #[v]
 
-  let body ←
-    if fs.length = 1 then
-       let some h := fs.head? | throwError "Summands should never be empty."
-       liftTermElabM <| PrettyPrinter.delab h.body
-    else
-      --logInfo m!"sum type: {t'}"
-
-      let (_, argTypes) ← typeToArgs expectedType
-
-      --logInfo m!"argTypes: {argTypes}"
-
-      if argTypes.isEmpty then
-        throwError m!"Bogus function type {t'}"
-
-      let some idx ← liftTermElabM <| argTypes.findIdxM? (isInductive ∘ Expr.constName!) | throwError "No inductive parameters in {t'}."
-      let t := argTypes[idx]!
+  --let alts ←
+    --if fs.length = 1 then
+    --   let some h := fs.head? | throwError "Summands should never be empty."
+    --   liftTermElabM <| PrettyPrinter.delab h.body
+    --else
       --logInfo m!"t: {t}"
 
-      let some s ← liftTermElabM <| findSuperType t | throwError "Type {t} is not a super-type."
+  let some s ← liftTermElabM <| findSuperType t | throwError "Type {t} is not a super-type."
       --logInfo m!"s: {s.type}"
 
-      let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
-      let v ← liftTermElabM <| mkFreshIdent sig
-      let ps := leadingParams.append #[v]
-      let alts: TSyntaxArray `Lean.Parser.Term.matchAlt ← liftTermElabM <| generateMatchAlts rec s fs leadingParams
+  let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
+  let alts': TSyntaxArray `Lean.Parser.Term.matchAlt ← liftTermElabM <| generateMatchAlts s fs leadingParams
       --logInfo m!"alts: {alts}"
 
-      let xs := TSyntaxArray.mk (alts ++ as.raw)
+      --let xs :=
+  let alts := TSyntaxArray.mk as.raw ++ alts'
 
-      `(fun $ps* => match $v:ident with $xs:matchAlt*)
+      --`(fun $ps* => match $v:ident with $xs:matchAlt*)
 
-  --logInfo m!"body: {body}"
-
-  let cmd ← `(def $d : $sig := $body)
-
+  let _ ← runSumCommand s fs d sig ps v alts
+    --`(def $d : $sig := $body)
   --logInfo m!"elaborating {cmd}"
-  elabCommand cmd
 
-elab "fn " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn false d sig fs as
-elab "fnRec " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn true d sig fs as
+elab "fn " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn d sig fs as
+--elab "fnRec " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn true d sig fs as
