@@ -295,7 +295,6 @@ def runSumCommand'
 : CommandElabM Unit := do
   let body ← `(fun $ps* => match $v:ident with $alts:matchAlt*)
   let cmd ← `(def $d : $sig := $body)
-  --logInfo m!"elaborating {cmd}"
   elabCommand cmd
 
 def runSumCommand
@@ -347,8 +346,15 @@ partial def runAndProcessSumCommand
         let m ← newMessages[0].toString
         (extractMissingAlts m).mapM (findCtor s)
       else pure []
+    -- try to syntactically generate theh missing cases
+    -- one-by-one, excluding the ones that fail.
     let as ← liftTermElabM <| r.mapM (generateAltFor fns)
-    runSumCommand' d sig ps v (alts ++ as)
+    let as' ← as.mapM λ a ↦ do
+      try
+        let _ ← runSumCommand d sig ps v (alts ++ [a])
+        return some a
+      catch e => return none
+    runSumCommand' d sig ps v (alts ++ (as'.filterMap id).toArray)
 
 def elabFn (d:TSyntax `ident) (sig':TSyntax `Lean.Parser.Command.optDeclSig) (fs':TSyntax `functions) (as:TSyntaxArray `altT) : CommandElabM Unit := do
   let ns ← getCurrNamespace
