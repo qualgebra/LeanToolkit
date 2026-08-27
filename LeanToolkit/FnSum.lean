@@ -286,9 +286,7 @@ def isSomeOtherError (m: Message): CommandElabM Bool := do
   let s ← m.toString
   return s.contains "error" && !(← isMissingCaseMsg m)
 
-partial def runSumCommand
-  (s: SuperType)
-  (fns: List Fn)
+def runSumCommand'
   (d:TSyntax `ident)
   (sig:TSyntax `term)
   (ps: Array Ident)
@@ -297,66 +295,60 @@ partial def runSumCommand
 : CommandElabM Unit := do
   let body ← `(fun $ps* => match $v:ident with $alts:matchAlt*)
   let cmd ← `(def $d : $sig := $body)
+  --logInfo m!"elaborating {cmd}"
+  elabCommand cmd
+
+def runSumCommand
+  (d:TSyntax `ident)
+  (sig:TSyntax `term)
+  (ps: Array Ident)
+  (v: Ident)
+  (alts: TSyntaxArray `Lean.Parser.Term.matchAlt)
+: CommandElabM (Array Message) := do
   let cmdState ← get
   modify λ s ↦ {s with messages := {} }
 
   try
-    elabCommand cmd
-    logInfo m!"elaborated {cmd}"
+    runSumCommand' d sig ps v alts
+    let newMessages' := (← get).messages.toArray
+    --newMessages'.forM λ m ↦ do
+    --  let s ← liftIO <| m.toString
+    --  logInfo m!"msg: {s}"
+    pure newMessages'
   catch e =>
     logInfo m!"error: {e.toMessageData}"
     throw e
   finally
-    let newMessages' := (← get).messages.toArray
     modify λ _ ↦ cmdState
-    logInfo m!"in finally!"
-    let _ ← newMessages'.mapM λ m ↦ do
-      let s ← liftIO <| m.toString
-      logInfo m!"msg: {s}"
-    if (← newMessages'.anyM isSomeOtherError) then
-      logInfo m!"syntax error!"
-    else
-      let newMessages ← newMessages'.filterM isMissingCaseMsg
-      if newMessages.size == 1 then
-        --logInfo m!"elaborated: {cmd}"
-        let m ← newMessages[0]!.toString
-        logInfo m!"message: {m}"
-        let r ← (extractMissingAlts m).mapM (findCtor s)
-        let as ← liftTermElabM <| r.mapM (generateAltFor fns)
-        runSumCommand s fns d sig ps v (alts ++ as)
-      else logInfo m!"no errors!"
-  return ()
 
-/-
-partial def runSumCommand
+partial def runAndProcessSumCommand
   (s: SuperType)
   (fns: List Fn)
   (d:TSyntax `ident)
   (sig:TSyntax `term)
   (ps: Array Ident)
   (v: Ident)
-  (alts': TSyntaxArray `Lean.Parser.Term.matchAlt)
-: CommandElabM Bool := do
-  let alts ←
-    if h: rem = [] then
-      pure alts'
-    else
-      let x ← liftTermElabM <| generateAltFor fns (rem.head h)
-      pure <| alts'.append [x].toArray
+  (alts: TSyntaxArray `Lean.Parser.Term.matchAlt)
+: CommandElabM Unit := do
+  let r ← runSumCommand d sig ps v alts
+  --let _ ← r.mapM λ m ↦ do
+    --let s ← liftIO <| m.toString
+    --logInfo m!"resulting message: {s}"
 
-  let body ← `(fun $ps* => match $v:ident with $alts:matchAlt*)
-  let cmd ← `(def $d : $sig := $body)
-  let remaining ← runAndCatchMsgs s cmd
-  logInfo m!"remaining alts: {remaining.map TracedConstructor.name}"
-
-  if rem.isEmpty then
-    if ! remaining.isEmpty then
-      runSumCommand s fns d sig ps v alts remaining
-    else return true
-  else
-    runSumCommand s fns d sig ps v alts rem.tail
--/
-
+  let e ← r.findM? isSomeOtherError
+  match e with
+  | some e' => logInfo m!"{← e'.toString}"
+  | none =>
+    let newMessages ← r.filterM isMissingCaseMsg
+    --if newMessages.size <= 1 then
+      --logInfo m!"elaborated: {cmd}"
+    let r ←
+      if h: newMessages.size > 0 then
+        let m ← newMessages[0].toString
+        (extractMissingAlts m).mapM (findCtor s)
+      else pure []
+    let as ← liftTermElabM <| r.mapM (generateAltFor fns)
+    runSumCommand' d sig ps v (alts ++ as)
 
 def elabFn (d:TSyntax `ident) (sig':TSyntax `Lean.Parser.Command.optDeclSig) (fs':TSyntax `functions) (as:TSyntaxArray `altT) : CommandElabM Unit := do
   let ns ← getCurrNamespace
@@ -383,32 +375,33 @@ def elabFn (d:TSyntax `ident) (sig':TSyntax `Lean.Parser.Command.optDeclSig) (fs
   if argTypes.isEmpty then
     throwError m!"Bogus function type {t'}"
 
-  let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
-  let v ← liftTermElabM <| mkFreshIdent sig
-  let ps := leadingParams.append #[v]
+  if h: fs.length == 1 then
+    have h': fs ≠ [] := by grind
+    let b ← liftTermElabM <| PrettyPrinter.delab (fs.head h').body
+    let cmd ← `(def $d : $sig := $b)
+    elabCommand cmd
+  else
+    let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
+    let v ← liftTermElabM <| mkFreshIdent sig
+    let ps := leadingParams.append #[v]
 
-  --let alts ←
-    --if fs.length = 1 then
-    --   let some h := fs.head? | throwError "Summands should never be empty."
-    --   liftTermElabM <| PrettyPrinter.delab h.body
-    --else
-      --logInfo m!"t: {t}"
+    --let alts ←
+      --if fs.length = 1 then
+      --   let some h := fs.head? | throwError "Summands should never be empty."
+      --   liftTermElabM <| PrettyPrinter.delab h.body
+      --else
+        --logInfo m!"t: {t}"
 
-  let some s ← liftTermElabM <| findSuperType t | throwError "Type {t} is not a super-type."
-      --logInfo m!"s: {s.type}"
+    let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
+    let alts': TSyntaxArray `Lean.Parser.Term.matchAlt ← liftTermElabM <| generateMatchAlts s fs leadingParams
+        --logInfo m!"alts: {alts}"
 
-  let leadingParams ← (Array.range idx).mapM (λ _ ↦ liftTermElabM <| mkFreshIdent sig)
-  let alts': TSyntaxArray `Lean.Parser.Term.matchAlt ← liftTermElabM <| generateMatchAlts s fs leadingParams
-      --logInfo m!"alts: {alts}"
+        --let xs :=
+    let alts := TSyntaxArray.mk as.raw ++ alts'
 
-      --let xs :=
-  let alts := TSyntaxArray.mk as.raw ++ alts'
+        --`(fun $ps* => match $v:ident with $xs:matchAlt*)
 
-      --`(fun $ps* => match $v:ident with $xs:matchAlt*)
+    let _ ← runAndProcessSumCommand s fs d sig ps v alts
 
-  let _ ← runSumCommand s fs d sig ps v alts
-    --`(def $d : $sig := $body)
-  --logInfo m!"elaborating {cmd}"
-
-elab "fn " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn d sig fs as
+ elab "fn " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn d sig fs as
 --elab "fnRec " d:ident sig:optDeclSig " := " fs:functions as:altT* : command => elabFn true d sig fs as
