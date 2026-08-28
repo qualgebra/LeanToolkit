@@ -6,24 +6,24 @@ import LeanToolkit
 set_option pp.fieldNotation.generalized false
 
 --class TermOps (α: Type) where
---  countNodes : α → Nat
---  positiveSize : ∀ x: α, countNodes x > 0
+--  count_nodes : α → Nat
+--  positiveSize : ∀ x: α, count_nodes x > 0
 
-namespace Boolean
+namespace Bool
 
 inductive Term
 | T
 | F
 
-def countNodes (t: Term): Nat :=
+def count_nodes (t: Term): Nat :=
 1 + match t with
 | .T => 1
 | .F => 1
 
-theorem positiveSize: ∀x: Term, countNodes x > 0 :=
-by intros x; cases x <;> simp[countNodes]
+theorem positiveSize: ∀x: Term, count_nodes x > 0 :=
+by intros x; cases x <;> simp[count_nodes]
 
-end Boolean
+end Bool
 
 
 namespace Indet
@@ -31,11 +31,11 @@ namespace Indet
 inductive Term
 | I
 
-def countNodes(t: Term): Nat :=
+def count_nodes(t: Term): Nat :=
 1+ match t with
 | .I => 1
 
-theorem positiveSize (t: Term): countNodes t > 0  := by simp[countNodes]
+theorem positiveSize (t: Term): count_nodes t > 0  := by simp[count_nodes]
 
 end Indet
 
@@ -47,25 +47,25 @@ inductive Term
 | Or  (t₁ t₂: Term)
 | Imp (t₁ t₂: Term)
 
-def countNodes: Term → Nat
-| .Neg t      => 1 + countNodes t
-| .And t₁ t₂  => 1 + countNodes t₁ + countNodes t₂
-| .Or t₁ t₂   => 1 + countNodes t₁ + countNodes t₂
-| .Imp t₁ t₂  => 1 + countNodes t₁ + countNodes t₂
+def count_nodes: Term → Nat
+| .Neg t      => 1 + count_nodes t
+| .And t₁ t₂  => 1 + count_nodes t₁ + count_nodes t₂
+| .Or t₁ t₂   => 1 + count_nodes t₁ + count_nodes t₂
+| .Imp t₁ t₂  => 1 + count_nodes t₁ + count_nodes t₂
 
-theorem positiveSize: ∀x: Term, countNodes x > 0 :=
+theorem positiveSize: ∀x: Term, count_nodes x > 0 :=
 by
   intros x
   cases x with
-  | Neg x   => simp[countNodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
-  | And x y => simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-  | Or x y  => simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-  | Imp x y => simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+  | Neg x   => simp[count_nodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
+  | And x y => simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+  | Or x y  => simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+  | Imp x y => simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
 
 end Ops
 
---namespace BooleanLogic
-inductive Term := Boolean.Term |+ Ops.Term
+--namespace BoolLogic
+inductive Term := Bool.Term |+ Ops.Term
 /--
 info:
 inductive Term : Type
@@ -81,66 +81,62 @@ Term.Imp : Term → Term → Term
 #guard_msgs in
 #print Term
 
-fn countNodes: Term → Nat := Boolean.countNodes |+ Ops.countNodes
-| .Neg t    => 1 + (countNodes t)
-| .And t₁ t₂  => 1 + countNodes t₁ + countNodes t₂
-| .Or t₁ t₂   => 1 + countNodes t₁ + countNodes t₂
-| .Imp t₁ t₂  => 1 + countNodes t₁ + (countNodes t₂)
+fn count_nodes: Term → Nat := Bool.count_nodes |+ Ops.count_nodes
 
 /--
 info:
-def countNodes : Term → Nat :=
+def count_nodes : Term → Nat :=
 fun x =>
   Term.brecOn x fun x f =>
     (match (motive := (x : Term) → Term.below x → Nat) x with
-      | Term.T => fun x => Boolean.countNodes Boolean.Term.T
-      | Term.F => fun x => Boolean.countNodes Boolean.Term.F
-      | Term.Neg t => fun x => 1 + x.1
-      | Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
+      | Term.T => fun x => Bool.count_nodes Bool.Term.T
+      | Term.F => fun x => Bool.count_nodes Bool.Term.F
+      | Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
       | Term.Or t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1)
+      | Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
+      | Term.Neg t => fun x => 1 + x.1)
       f
 -/
 #guard_msgs in
-#print countNodes
+#print count_nodes
 
-fn positiveSize(x: Term): countNodes x > 0 := Boolean.positiveSize |+ Ops.positiveSize
-| .Neg x   => by simp[countNodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
-| .And x y => by simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-| .Or x y  => by simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-| .Imp x y => by simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+fn positiveSize(x: Term): count_nodes x > 0 := Bool.positiveSize |+ Ops.positiveSize
+| .Neg x   => by simp[count_nodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
+| .And x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+| .Or x y  => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+| .Imp x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
 
 /--
 info:
-def positiveSize : ∀ (x : Term), countNodes x > 0 :=
+def positiveSize : ∀ (x : Term), count_nodes x > 0 :=
 fun x =>
   match x with
-  | Term.T => Boolean.positiveSize Boolean.Term.T
-  | Term.F => Boolean.positiveSize Boolean.Term.F
   | Term.Neg x =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.one_add (countNodes x))))
-        (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.one_add (count_nodes x))))
+        (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x))))
   | Term.And x y =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + countNodes y) (Nat.one_add (countNodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (countNodes x) (countNodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x + countNodes y)))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
+        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
+          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
   | Term.Or x y =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + countNodes y) (Nat.one_add (countNodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (countNodes x) (countNodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x + countNodes y)))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
+        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
+          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
   | Term.Imp x y =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + countNodes y) (Nat.one_add (countNodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (countNodes x) (countNodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x + countNodes y)))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
+        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
+          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
+  | Term.T => Bool.positiveSize Bool.Term.T
+  | Term.F => Bool.positiveSize Bool.Term.F
 -/
 #guard_msgs in
 #print positiveSize
 
-inductive K3Term := Boolean.Term |+ Indet.Term |+ Ops.Term
+inductive K3Term := Bool.Term |+ Indet.Term |+ Ops.Term
 
 /--
 info:
@@ -160,107 +156,83 @@ K3Term.Imp : K3Term → K3Term → K3Term
 
 /--
 info:
-def coe.Boolean.Term.K3Term : Boolean.Term → K3Term :=
+def coe.Bool.Term.K3Term : Bool.Term → K3Term :=
 fun x =>
   match x with
-  | Boolean.Term.T => K3Term.T
-  | Boolean.Term.F => K3Term.F
+  | Bool.Term.T => K3Term.T
+  | Bool.Term.F => K3Term.F
 -/
 #guard_msgs in
-#print coe.Boolean.Term.K3Term
+#print coe.Bool.Term.K3Term
 
 /--
 info:
-def SubType.Boolean.Term.K3Term : SubType Boolean.Term K3Term :=
-{ coe := coe.Boolean.Term.K3Term }
+def SubType.Bool.Term.K3Term : SubType Bool.Term K3Term :=
+{ coe := coe.Bool.Term.K3Term }
 -/
 #guard_msgs in
-#print SubType.Boolean.Term.K3Term
+#print SubType.Bool.Term.K3Term
 
 /--
 info:
-def CoeDep.K3Term.T.Boolean.Term : CoeDep K3Term K3Term.T Boolean.Term :=
-{ coe := Boolean.Term.T }
+def coeDep.K3Term.T.Bool.Term : CoeDep K3Term K3Term.T Bool.Term :=
+{ coe := Bool.Term.T }
 -/
 #guard_msgs in
-#print CoeDep.K3Term.T.Boolean.Term
+#print coeDep.K3Term.T.Bool.Term
 
-fn K3countNodes: K3Term → Nat := Boolean.countNodes |+ Indet.countNodes |+ Ops.countNodes
-| .Neg t      => 1 + K3countNodes t
-| .And t₁ t₂  => 1 + K3countNodes t₁ + K3countNodes t₂
-| .Or t₁ t₂   => 1 + K3countNodes t₁ + K3countNodes t₂
-| .Imp t₁ t₂  => 1 + K3countNodes t₁ + K3countNodes t₂
+fn K3count_nodes: K3Term → Nat := Bool.count_nodes |+ Indet.count_nodes |+ Ops.count_nodes
 
 /--
 info:
-def K3countNodes : K3Term → Nat :=
+def K3count_nodes : K3Term → Nat :=
 fun x =>
   K3Term.brecOn x fun x f =>
     (match (motive := (x : K3Term) → K3Term.below x → Nat) x with
-      | K3Term.T => fun x => Boolean.countNodes Boolean.Term.T
-      | K3Term.F => fun x => Boolean.countNodes Boolean.Term.F
-      | K3Term.I => fun x => Indet.countNodes Indet.Term.I
-      | K3Term.Neg t => fun x => 1 + x.1
-      | K3Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
+      | K3Term.T => fun x => Bool.count_nodes Bool.Term.T
+      | K3Term.F => fun x => Bool.count_nodes Bool.Term.F
+      | K3Term.I => fun x => Indet.count_nodes Indet.Term.I
+      | K3Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
       | K3Term.Or t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | K3Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1)
+      | K3Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
+      | K3Term.Neg t => fun x => 1 + x.1)
       f
 -/
 #guard_msgs in
-#print K3countNodes
+#print K3count_nodes
 
-fnRec K3countNodes': K3Term → Nat := Boolean.countNodes |+ Indet.countNodes |+ Ops.countNodes
-
-/--
-info:
-def K3countNodes' : K3Term → Nat :=
-fun x =>
-  K3Term.brecOn x fun x f =>
-    (match (motive := (x : K3Term) → K3Term.below x → Nat) x with
-      | K3Term.T => fun x => Boolean.countNodes Boolean.Term.T
-      | K3Term.F => fun x => Boolean.countNodes Boolean.Term.F
-      | K3Term.I => fun x => Indet.countNodes Indet.Term.I
-      | K3Term.Neg t => fun x => 1 + x.1
-      | K3Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | K3Term.Or t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | K3Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1)
-      f
--/
-#guard_msgs in
-#print K3countNodes'
-
-fn K3positiveSize(x: Term): countNodes x > 0 := Boolean.positiveSize |+ Indet.positiveSize |+ Ops.positiveSize
-| .Neg x   => by simp[countNodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
-| .And x y => by simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-| .Or x y  => by simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-| .Imp x y => by simp[countNodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+fn K3positiveSize(x: Term): count_nodes x > 0 := Bool.positiveSize |+ Indet.positiveSize |+ Ops.positiveSize
+| .Neg x   => by simp[count_nodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
+| .And x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+| .Or x y  => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+| .Imp x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
 
 /--
 info:
-def K3positiveSize : ∀ (x : Term), countNodes x > 0 :=
+def K3positiveSize : ∀ (x : Term), count_nodes x > 0 :=
 fun x =>
   match x with
-  | Term.T => Boolean.positiveSize Boolean.Term.T
-  | Term.F => Boolean.positiveSize Boolean.Term.F
   | Term.Neg x =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.one_add (countNodes x))))
-        (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.one_add (count_nodes x))))
+        (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x))))
   | Term.And x y =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + countNodes y) (Nat.one_add (countNodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (countNodes x) (countNodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x + countNodes y)))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
+        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
+          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
   | Term.Or x y =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + countNodes y) (Nat.one_add (countNodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (countNodes x) (countNodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x + countNodes y)))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
+        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
+          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
   | Term.Imp x y =>
     Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + countNodes y) (Nat.one_add (countNodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (countNodes x) (countNodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (countNodes x + countNodes y)))))
+      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
+        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
+          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
+  | Term.T => Bool.positiveSize Bool.Term.T
+  | Term.F => Bool.positiveSize Bool.Term.F
 -/
 #guard_msgs in
 #print K3positiveSize

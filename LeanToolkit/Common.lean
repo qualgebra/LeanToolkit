@@ -19,8 +19,8 @@ structure SuperType where
 /-
   ⟨subtypeName, supertypeName⟩ environment extension
 -/
-initialize superTypesExt: EnvExtension (List SuperType) ← registerEnvExtension (return [])
-initialize subfunctionExt: EnvExtension (List (Name × Name)) ← registerEnvExtension (return [])
+initialize superTypesExt: EnvExtension (List SuperType) ← registerEnvExtension (pure [])
+initialize subfunctionExt: EnvExtension (List (Name × Name)) ← registerEnvExtension (pure [])
 
 def addSuperType (n: Name) (t: Expr) (cs: List TracedConstructor): MetaM Unit := do
   let env ← getEnv
