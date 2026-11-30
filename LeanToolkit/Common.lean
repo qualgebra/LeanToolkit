@@ -6,11 +6,14 @@ module
 public import Lean
 public meta import Lean
 
-/-- `SubType tSub tSuper`: values of `tSub` coerce into `tSuper`.  Generated for each
-constituent of a type sum, and can be declared by hand (e.g. for type aliases). -/
-public class SubType (tSub tSuper: Type) extends Coe tSub tSuper
+universe u v
 
-public instance PolySubType {α: Type → Type} {β γ: Type} [i: SubType β γ] [f: Functor α] :
+/-- `SubType tSub tSuper`: values of `tSub` coerce into `tSuper`.  Generated for each
+constituent of a type sum (of any universes), and can be declared by hand (e.g. for type
+aliases). -/
+public class SubType (tSub: Sort u) (tSuper: Sort v) extends Coe tSub tSuper
+
+public instance PolySubType {α: Type u → Type v} {β γ: Type u} [i: SubType β γ] [f: Functor α] :
     SubType (α β) (α γ) where
   coe x := f.map i.coe x
 
@@ -90,7 +93,8 @@ def isRecursiveConstructor(c: TracedConstructor): Bool :=
   | none => false
   | some t =>
       let (as, r) := getExplicitParamTypes t
-      as.any λ a ↦ sameHead a r
+      -- a field `x : T` or `x : A₁ → … → T` (a reflexive field) of the type itself
+      as.any λ a ↦ sameHead a.getForallBody r
 
 def constantInfo2Constructor (ci': Option ConstantInfo): TermElabM Constructor := do
   match ci' with

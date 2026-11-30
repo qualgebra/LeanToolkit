@@ -10,5 +10,7 @@ import Test.compose0
 import Test.params
 import Test.extraArgs
 import Test.sumOfSums
+import Test.reflexive
+import Test.universes
 import Test.CrossFile.Fn
 import CaseStudy.CaseStudy

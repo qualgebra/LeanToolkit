@@ -93,7 +93,13 @@ def genForT(t composite full: Name) (ctype: Expr) (cs': List TracedConstructor):
     let argTerms ← argIds_ts'.mapM
       (λ (id, t') ↦ do
           --logInfo m!"names: {t'} {t}"
-          if t'.isAppOf full then `(($coeFnName $id)) else `($id))
+          if t'.isAppOf full then `(($coeFnName $id))
+          -- a reflexive field `x : A₁ → … → T`: `fun y₁ … yₖ => coe (x y₁ … yₖ)`
+          else if t'.isForall && t'.getForallBody.isAppOf full then do
+            let ys ← (Array.range t'.getForallArity).mapM λ i ↦
+              pure (mkIdent (Name.mkSimple s!"y{i}"))
+            `(fun $ys* => $coeFnName ($id $ys*))
+          else `($id))
 
     let rhs ← `($(mkIdent <| composite.append c.name):ident $argTerms:term*)
     let p ← `(matchAltExpr| | $lhs => $rhs)
