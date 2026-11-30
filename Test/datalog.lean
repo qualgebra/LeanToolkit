@@ -56,6 +56,36 @@ theorem derivable_ge {M : List Nat} {n : Nat} (h : Derivable M n) : ∃ m ∈ M,
   | ax h => exact ⟨_, h, Nat.le_refl _⟩
   | succ _ ih => obtain ⟨m, hm, hle⟩ := ih; exact ⟨m, hm, Nat.le_succ_of_le hle⟩
 
+/-! ### Declared parameters -/
+
+datalog {
+
+/-- Reachability in the graph `E`. -/
+relation Reach[E : Nat → Nat → Prop](x : Nat, y : Nat).
+
+here: Reach(E, x, x).
+step: Reach(E, x, z) :- (E x y), Reach(E, y, z).
+}
+
+-- `E` is a parameter, although `here` binds no other variable before it
+/--
+info: inductive test.datalog.Reach : (Nat → Nat → Prop) → Nat → Nat → Prop
+number of parameters: 1
+constructors:
+test.datalog.Reach.here : ∀ {E : Nat → Nat → Prop} {x : Nat}, Reach E x x
+test.datalog.Reach.step : ∀ {E : Nat → Nat → Prop} {x y z : Nat}, E x y → Reach E y z → Reach E x z
+-/
+#guard_msgs in
+#print Reach
+
+-- queries use the constructors of relations declared without `datalog` too
+inductive Succ : Nat → Nat → Prop
+  | mk {n} : Succ n (n + 1)
+
+datalog {
+qr: Reach(Succ, 1, 3)?
+}
+
 /-! ### Mutually recursive relations -/
 
 datalog {

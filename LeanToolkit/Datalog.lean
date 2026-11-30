@@ -19,18 +19,21 @@
   }
   ```
 
-  * `relation R(x₁ : T₁, …).` declares the relation `R : T₁ → … → Prop`.  Each fact and
-    rule whose head is `R` becomes a constructor of the inductive predicate `R`, named by
-    its label: `R` is the *least* relation closed under its rules, with an induction
-    principle, as in Datalog.  The free variables of a rule (identifiers that do not
-    resolve to anything) become implicit arguments of its constructor.  An argument that
-    is the same variable in every head of `R` and every premise on `R` (e.g. `M` in
-    `Deduces(M, t)`) is promoted to a parameter by Lean.  Relations that depend on each
-    other are declared as mutual inductives.
+  * `relation R[p₁ : P₁, …](x₁ : T₁, …).` declares the relation
+    `R (p₁ : P₁) … : T₁ → … → Prop`; the parameters `[p₁ : P₁, …]` are optional.  Each
+    fact and rule whose head is `R` becomes a constructor of the inductive predicate `R`,
+    named by its label: `R` is the *least* relation closed under its rules, with an
+    induction principle, as in Datalog.  An atom on `R` gives the parameters first,
+    `R(p₁, …, t₁, …)`, as the parameters themselves.  The free variables of a rule
+    (identifiers that do not resolve to anything) become implicit arguments of its
+    constructor.  Without declared parameters, Lean may still promote an argument that
+    is the same variable everywhere to a parameter.  Relations that depend on each other
+    are declared as mutual inductives.
   * A premise is an atom `R(t₁, …)` or a parenthesised proposition `(p)`, a side
     condition.  Doc comments can be put on relations, facts and rules.
-  * `q: R(t₁, …)?` is a query, answered by backward chaining (`solve_by_elim`) over the
-    facts and rules of the `datalog` blocks and the lemmas given by `use l₁, … .`; it
+  * `q: R(t₁, …)?` is a query, answered by backward chaining (`solve_by_elim`, which
+    tries the constructors of the goal's relation, whether declared with `datalog` or
+    not) over the earlier queries and the lemmas given by `use l₁, … .`; it
     adds the theorem `q`.  Identifiers ending in `?` (`m?`) are unknowns, solved by the
     search: the theorem states the answer.
 -/
@@ -69,7 +72,10 @@ syntax ident " : " term : dl_field
 
 -- `both`: `relation` and `use` are not keywords, but lead their statements
 declare_syntax_cat dl_statement (behavior := both)
-syntax (name := dlRelation) (docComment)? &"relation" ident "(" dl_field,* ")" "." :
+declare_syntax_cat dl_params
+syntax "[" dl_field,* "]" : dl_params
+
+syntax (name := dlRelation) (docComment)? &"relation" ident (dl_params)? "(" dl_field,* ")" "." :
   dl_statement
 syntax (name := dlFact) (docComment)? (atomic(ident " : "))? dl_fact : dl_statement
 syntax (name := dlRule) (docComment)? (atomic(ident " : "))? dl_rule : dl_statement
@@ -96,6 +102,7 @@ def parseAtom : TSyntax `dl_atom → CommandElabM (Term × Option Ident)
 /-- A relation declared in a block. -/
 structure Relation where
   name : Ident
+  params : Array (Ident × Term)
   fields : Array (Ident × Term)
   doc : Option (TSyntax ``Lean.Parser.Command.docComment)
 
@@ -119,15 +126,35 @@ def createMVars (t : Term) : TermElabM Term := do
     return none
   return ⟨t'⟩
 
-/-- Prove `goal` by backward chaining over the `datalog_rule` lemmas. -/
+/-- The relations (inductive predicates) whose constructors can prove `e`: its own and,
+transitively, those of the premises of their constructors. -/
+partial def relationsOf (e : Expr) (acc : NameSet := {}) : MetaM NameSet := do
+  let some c := (← whnfR (← instantiateMVars e)).getAppFn.constName? | return acc
+  if acc.contains c then return acc
+  let some (.inductInfo i) := (← getEnv).find? c | return acc
+  unless ← forallTelescopeReducing i.type fun _ b => return b.isProp do return acc
+  let mut acc := acc.insert c
+  for ctor in i.ctors do
+    let t ← inferType (← mkConstWithFreshMVarLevels ctor)
+    acc ← forallTelescopeReducing t fun xs _ => xs.foldlM (init := acc) fun acc x => do
+      relationsOf (← inferType x) acc
+  return acc
+
+/-- Prove `goal` by backward chaining over the constructors of the relations it depends
+on and the `datalog_rule` lemmas. -/
 def runQuery (goal : Term) : TermElabM (Expr × Expr) := do
   let goal ← createMVars goal
   let goalExpr ← elabTerm goal none
   synthesizeSyntheticMVarsNoPostponing
-  let lbl := mkIdent `datalog_rule
-  let tac ← `(tactic| (intros; solve_by_elim using $lbl:ident))
+  let env ← getEnv
+  let ctors := (← relationsOf goalExpr).toList.flatMap fun r =>
+    match env.find? r with
+    | some (.inductInfo i) => i.ctors.map fun c => (⟨mkCIdent c⟩ : Term)
+    | _ => []
   let goalMV ← mkFreshExprMVar (some goalExpr)
-  let _ ← Tactic.run goalMV.mvarId! (Tactic.evalTactic tac)
+  let (_, g) ← goalMV.mvarId!.intros
+  let (lemmas, ctx) ← SolveByElim.mkAssumptionSet false false ctors [] #[mkIdent `datalog_rule]
+  let _ ← g.withContext <| SolveByElim.solveByElim {} lemmas ctx [g]
   let prf ← instantiateMVars goalMV
   let goal ← instantiateMVars goalExpr
   if goal.hasMVar || prf.hasMVar then
@@ -163,9 +190,10 @@ def relationDecl (r : Relation) (cs : Array (Nat × Clause)) :
     | none => `(Lean.Parser.Command.ctor| | $n:ident : $t)
   -- (the field names only document the relation)
   let sig ← r.fields.foldrM (fun (_, ty) s => `($ty → $s)) (← `(Prop))
+  let ps ← r.params.mapM fun (x, ty) => `(Lean.Parser.Term.bracketedBinderF| ($x : $ty))
   match r.doc with
-  | some d => `(command| $d:docComment inductive $r.name:ident : $sig where $ctors:ctor*)
-  | none => `(command| inductive $r.name:ident : $sig where $ctors:ctor*)
+  | some d => `(command| $d:docComment inductive $r.name:ident $ps* : $sig where $ctors:ctor*)
+  | none => `(command| inductive $r.name:ident $ps* : $sig where $ctors:ctor*)
 
 /-- The relations a clause's premises apply. -/
 def premiseRelations (c : Clause) : CommandElabM (Array Name) :=
@@ -179,10 +207,13 @@ elab "datalog" "{" ss:dl_statement* "}" : command => do
   for s in ss do
     let k := s.raw.getKind
     if k == ``dlRelation then
-      let fs ← s.raw[4].getSepArgs.mapM fun f => do
+      let field (f : Syntax) : CommandElabM (Ident × Term) := do
         let `(dl_field| $x:ident : $ty:term) := f | throwErrorAt f "datalog: unexpected field"
         pure (x, ty)
-      rels := rels.push { name := ⟨s.raw[2]⟩, fields := fs, doc := optDoc s.raw[0] }
+      let ps ← if s.raw[3].getNumArgs == 0 then pure #[]
+        else s.raw[3][0][1].getSepArgs.mapM field
+      let fs ← s.raw[5].getSepArgs.mapM field
+      rels := rels.push { name := ⟨s.raw[2]⟩, params := ps, fields := fs, doc := optDoc s.raw[0] }
     else if k == ``dlFact then
       let f := s.raw[2]
       clauses := clauses.push ⟨optLabel s.raw[1], optDoc s.raw[0], ⟨f[0]⟩, #[], s⟩
@@ -218,10 +249,6 @@ elab "datalog" "{" ss:dl_statement* "}" : command => do
     for cmd in cmds do
       let opts (o : Options) := (o.setBool `autoImplicit true).setBool `relaxedAutoImplicit true
       withScope (fun sc => { sc with opts := opts sc.opts }) (elabCommand cmd)
-    for (r, cs) in rels.zip byRel do
-      for (i, c) in cs do
-        let n := c.label.getD (mkIdent (Name.mkSimple s!"clause{i}"))
-        addRule (← getCurrNamespace) (r.name.getId ++ n.getId) .global
   -- then the `use` statements and queries, in order
   for s in rest do
     let k := s.raw.getKind
