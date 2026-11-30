@@ -42,11 +42,6 @@ Term.isZero : Term → Term
 
 fn countNodes: Term → Nat := Boolean.countNodes |+ Nat.countNodes |+ STLC.countNodes
 | Term.isZero t => 1 + countNodes t
-| Term.App a b => 1 + countNodes a  + countNodes b
-| Term.Abs _ _ b => 2 + countNodes b
-| Term.Pred t => 1 + countNodes t
-| Term.Succ t => 1 + countNodes t
-| Term.If c t e => 1 + countNodes c + countNodes t + countNodes e
 
 /--
 info:
@@ -54,16 +49,16 @@ def countNodes : Term → Nat :=
 fun x =>
   Term.brecOn x fun x f =>
     (match (motive := (x : Term) → Term.below x → Nat) x with
+      | t.isZero => fun x => 1 + x.1
       | Term.True => fun x => Boolean.countNodes Boolean.Term.True
       | Term.False => fun x => Boolean.countNodes Boolean.Term.False
       | Term.Zero => fun x => Nat.countNodes Nat.Term.Zero
       | Term.V x => fun x_1 => STLC.countNodes (STLC.Term.V x)
-      | t.isZero => fun x => 1 + x.1
-      | a.App b => fun x => 1 + x.1.1 + x.2.1
-      | Term.Abs a a_1 b => fun x => 2 + x.1
+      | t₁.App t₂ => fun x => 1 + x.1.1 + x.2.1
+      | Term.Abs x τ b => fun x => 3 + x.1
       | t.Pred => fun x => 1 + x.1
       | t.Succ => fun x => 1 + x.1
-      | c.If t e => fun x => 1 + x.1.1 + x.2.1.1 + x.2.2.1)
+      | c.If t₁ t₂ => fun x => 1 + x.1.1 + x.2.1.1 + x.2.2.1)
       f
 -/
 #guard_msgs in
@@ -112,10 +107,6 @@ def notEmpty : ∀ (t : Term), countNodes t > 0 :=
 fun x =>
   Term.brecOn x fun x f =>
     (match (motive := ∀ (x : Term) (x_1 : Term.below x), countNodes x > 0) x with
-      | Term.True => fun x => Boolean.notEmpty Boolean.Term.True
-      | Term.False => fun x => Boolean.notEmpty Boolean.Term.False
-      | Term.Zero => fun x => Nat.notEmpty Nat.Term.Zero
-      | Term.V x => fun x_1 => STLC.notEmpty (STLC.Term.V x)
       | c.If t e => fun x =>
         of_eq_true
           (Eq.trans
@@ -157,7 +148,7 @@ fun x =>
                 0)
               gt_iff_lt._simp_1)
             (Nat.zero_lt_succ._simp_1 (countNodes t)))
-      | Term.Abs v τ t => fun x => Eq.mpr (id gt_iff_lt._simp_1) (Nat.lt_add_left 2 x.1)
+      | Term.Abs v τ t => fun x => Eq.mpr (id gt_iff_lt._simp_1) (Nat.lt_add_left 3 x.1)
       | t₁.App t₂ => fun x =>
         of_eq_true
           (Eq.trans
@@ -182,7 +173,11 @@ fun x =>
                   (Eq.trans (Nat.succ_add 0 (countNodes t)) (congrArg Nat.succ (Nat.zero_add (countNodes t)))))
                 0)
               gt_iff_lt._simp_1)
-            (Nat.zero_lt_succ._simp_1 (countNodes t))))
+            (Nat.zero_lt_succ._simp_1 (countNodes t)))
+      | Term.True => fun x => Boolean.notEmpty Boolean.Term.True
+      | Term.False => fun x => Boolean.notEmpty Boolean.Term.False
+      | Term.Zero => fun x => Nat.notEmpty Nat.Term.Zero
+      | Term.V x => fun x_1 => STLC.notEmpty (STLC.Term.V x))
       f
 -/
 #guard_msgs in

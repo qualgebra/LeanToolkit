@@ -12,18 +12,19 @@ structure TracedConstructor where
   extraParams: Nat
 
 structure SuperType where
+  name: Name
   type: Expr
   cs: List TracedConstructor
 
 /-
   ⟨subtypeName, supertypeName⟩ environment extension
 -/
-initialize superTypesExt: EnvExtension (List SuperType) ← registerEnvExtension (return [])
-initialize subfunctionExt: EnvExtension (List (Name × Name)) ← registerEnvExtension (return [])
+initialize superTypesExt: EnvExtension (List SuperType) ← registerEnvExtension (pure [])
+initialize subfunctionExt: EnvExtension (List (Name × Name)) ← registerEnvExtension (pure [])
 
-def addSuperType (t: Expr) (cs: List TracedConstructor): MetaM Unit := do
+def addSuperType (n: Name) (t: Expr) (cs: List TracedConstructor): MetaM Unit := do
   let env ← getEnv
-  setEnv <| EnvExtension.modifyState superTypesExt env (λ rs ↦ (SuperType.mk t cs) :: rs)
+  setEnv <| EnvExtension.modifyState superTypesExt env (λ rs ↦ (SuperType.mk n t cs) :: rs)
 
 def findSuperType (t: Expr): MetaM (Option SuperType) := do
   let env ← getEnv

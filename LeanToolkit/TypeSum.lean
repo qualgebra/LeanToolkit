@@ -222,7 +222,7 @@ elab "inductive " d:ident sig':optDeclSig " := " cs':types explicitCs: ctor* : c
   let cmd ← `(inductive $(mkIdent lhs) : $e' $cStx:ctor*)
   elabCommand cmd
 
-  liftTermElabM <| addSuperType (Expr.const lhs []) cObjs
+  liftTermElabM <| addSuperType lhs (Expr.const lhs []) cObjs
 
   let propType ← liftTermElabM <| isPropFormerType e --s.type
   if !propType then
