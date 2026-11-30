@@ -56,6 +56,18 @@ private partial def getFnIdents: TSyntax `functions → Array Ident
 | `(functions| $l:functions |+ $r:functions) => getFnIdents l ++ getFnIdents r
 | _ => #[]
 
+/-- Where an argument of a constituent function comes from: an argument of the composed
+function (its position, and whether the constituent's argument is explicit), or, for an
+implicit argument the composed function does not have, a value found by unification. -/
+inductive ArgSrc where
+  | var (j: Nat) (explicit: Bool)
+  | val (e: Expr)
+  deriving Inhabited
+
+def ArgSrc.pos? : ArgSrc → Option Nat
+  | .var j _ => some j
+  | .val _ => none
+
 /-- A constituent function: its name, its type, the position of its discriminant and
 the constituent type it matches on. -/
 structure Fn where
@@ -63,29 +75,41 @@ structure Fn where
   type: Expr
   disc: Nat
   source: Name
-  /-- for each argument of the function: the position of the composed function's
-  argument it is, and whether it is explicit -/
-  args: Array (Nat × Bool) := #[]
+  /-- where each argument of the function comes from -/
+  args: Array ArgSrc := #[]
   deriving Inhabited
 
 /-- How the arguments of the function type `t` are taken from the arguments `xs` of the
-composed function, whose result type (after `xs`) is `ret`: for each argument of `t`,
-the position in `xs` of an argument with the same type and explicitness, in increasing
-order, and whether it is explicit; `none` if there is no such choice or the result types
-differ. -/
+composed function, whose result type (after `xs`) is `ret`: each argument of `t` is an
+argument of `xs` with the same type and explicitness, in increasing order, or, if
+implicit, is solved by unification (e.g. `{S : Type}` with `S := ℕ`); `none` if there
+is no such choice or the result types differ. -/
 partial def matchArgs (t: Expr) (xs: Array Expr) (ret: Expr):
-    MetaM (Option (Array (Nat × Bool))) :=
-  go t 0 #[]
+    MetaM (Option (Array ArgSrc)) := do
+  let some acc ← go t 0 #[] | return none
+  let acc ← acc.mapM λ
+    | .val e => return ArgSrc.val (← instantiateMVars e)
+    | a => return a
+  if acc.any λ | .val e => e.hasExprMVar | _ => false then return none
+  return some acc
 where
-  go (t: Expr) (j: Nat) (acc: Array (Nat × Bool)): MetaM (Option (Array (Nat × Bool))) := do
+  go (t: Expr) (j: Nat) (acc: Array ArgSrc): MetaM (Option (Array ArgSrc)) := do
     match ← whnfR t with
     | .forallE _ d b bi =>
       for h: k in [j:xs.size] do
         let xd ← xs[k].fvarId!.getDecl
         if xd.binderInfo.isExplicit == bi.isExplicit then
+          let st ← saveState
           if ← isDefEq d xd.type then
-            if let some r ← go (b.instantiate1 xs[k]) (k + 1) (acc.push (k, bi.isExplicit)) then
+            if let some r ← go (b.instantiate1 xs[k]) (k + 1) (acc.push (.var k bi.isExplicit)) then
               return some r
+          st.restore
+      -- an implicit argument that the composed function does not have
+      if !bi.isExplicit then
+        let st ← saveState
+        let m ← mkFreshExprMVar d
+        if let some r ← go (b.instantiate1 m) j (acc.push (.val m)) then return some r
+        st.restore
       return none
     | t => if ← isDefEq t ret then return some acc else return none
 
@@ -139,10 +163,12 @@ def genAlt (inline: Bool) (rec: Name) (recType: Expr) (s: SuperType) (subs: List
     let subTerm ← mkCtorTerm subC subInfo.numParams fieldNames
     if !inline then
       -- `@f _ … x … (@Tᵢ.c _ ys) …`
-      let args ← f.args.mapM λ (j, explicit) ↦ do
-        if j == disc then return subTerm
-        if explicit then return (mkIdent (← xs[j]!.fvarId!.getDecl).userName : Term)
-        `(_)
+      let args ← f.args.mapM λ
+        | .var j explicit => do
+          if j == disc then return subTerm
+          if explicit then return (mkIdent (← xs[j]!.fvarId!.getDecl).userName : Term)
+          `(_)
+        | .val _ => `(_)
       let rhs ← `(@$(mkIdent f.name) $args*)
       `(matchAltExpr| | $pat => $rhs)
     else
@@ -153,7 +179,9 @@ def genAlt (inline: Bool) (rec: Name) (recType: Expr) (s: SuperType) (subs: List
             give the {c.name} case explicitly"
       let fLevels := fInfo.levelParams.map mkLevelParam
       let ctorApp := mkAppN (mkConst subC us) (params ++ ys)
-      let args := f.args.map λ (j, _) ↦ if j == disc then ctorApp else xs[j]!
+      let args := f.args.map λ
+        | .var j _ => if j == disc then ctorApp else xs[j]!
+        | .val e => e
       let eqT ← instantiateForall (← inferType (mkConst eqn fLevels)) args
       let some (_, _, rhs) := eqT.eq?
         | throwError "fnsum: unexpected unfolding equation {eqT}"
@@ -170,11 +198,12 @@ def genAlt (inline: Bool) (rec: Name) (recType: Expr) (s: SuperType) (subs: List
           if e.getAppFn.isConstOf f.name && e.getAppNumArgs ≥ k then
             let as := e.getAppArgs
             let mut full := xs
-            for h: i in [:k] do full := full.set! f.args[i].1 as[i]!
+            for h: i in [:k] do
+              if let .var j _ := f.args[i] then full := full.set! j as[i]!
             return .done (mkAppN (mkAppN recV full) (as.extract k as.size))
           return .continue)
         let rhs ← if (rhs.find? (·.isConstOf f.name)).isNone then pure rhs
-          else if f.args.map (·.1) == Array.range xs.size then
+          else if f.args.map (·.pos?) == (Array.range xs.size).map some then
             pure (rhs.replace λ e ↦ if e.isConstOf f.name then some recV else none)
           else throwError "fnsum: {f.name} is not fully applied in its case for {c.name}"
         let rhs := renameConsts rhs subs
@@ -277,7 +306,7 @@ def elabFn (mods: TSyntax ``declModifiers) (d: Ident) (sig': TSyntax ``optDeclSi
           | throwError "Incompatible function types:{indentExpr t}\nand{indentExpr expectedType}\n\
               The arguments of {f} must be some of those of {lhs}, in the same order, and \
               its result type that of {lhs}."
-        if args[i]?.map (·.1) != some disc then
+        if args[i]?.bind (·.pos?) != some disc then
           throwError "fnsum: the discriminant of {f} is not that of {lhs}"
         return { name := f, type := t, disc := i, source := src, args := args : Fn }
       for h: j in [headerCount:xs.size] do

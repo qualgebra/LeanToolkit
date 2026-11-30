@@ -103,4 +103,29 @@ fnsum Sat' {S P : Type} (R : S → S → Prop) (L : S → P → Prop) : S → CT
 
 end CTL
 
+/-! The same propositional semantics, over the positions of a sequence: its implicit
+`S` (which the composed function does not take) is solved by unification, `S := Nat`. -/
+
+namespace Linear
+
+inductive Formula (P : Type) : Type
+  | next (φ : Formula P)
+
+def Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop
+  | i, .next φ => Sat σ (i + 1) φ
+
+end Linear
+
+inductive LTL := Prop'.Formula |+ Linear.Formula
+
+namespace LTL
+
+fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → LTL P → Prop := Prop'.Sat |+ Linear.Sat
+
+example (σ : Nat → Nat → Prop) (i : Nat) (φ : LTL Nat) :
+    Sat σ i (.not (.next φ)) ↔ ¬ Sat σ (i + 1) φ := Iff.rfl
+example : Sat (fun i p => i = p) 0 (.next (.atom 1)) := rfl
+
+end LTL
+
 end test.extraArgs

@@ -48,7 +48,10 @@ fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := P
   comments and field names, and generates `SubType A T` coercions and `CoeDep`
   coercions back from each constructor.  A sum can itself be a constituent of another
   sum (e.g. `Prop'.Formula |+ Temporal.Formula` with `Temporal.Formula := Past.Formula
-  |+ Future.Formula`).  Declaration modifiers (a doc comment, attributes, visibility) go
+  |+ Future.Formula`).  Constituents may have reflexive fields (functions into the type
+  itself, e.g. `args : Fin n → Formula P`), which the coercions map pointwise, and may be
+  universe-polymorphic; the constituents must then have the same type, universes
+  included.  Declaration modifiers (a doc comment, attributes, visibility) go
   on `T`.
 * `fnsum f binders* : type := f₁ |+ f₂ alts*` defines `f` by matching on its first
   explicit argument whose type is a sum (the discriminant, at any position).  The
@@ -56,7 +59,10 @@ fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := P
   types (up to the sum) and explicitness, and its result type that of `f`: e.g. a
   propositional `Sat (L : S → Set P) : S → Prop'.Formula P → Prop` composes into a CTL
   `Sat (R : S → S → Prop) (L : S → Set P) : S → Formula P → Prop`, and the arguments
-  that `fᵢ` does not take are passed along unchanged in its recursive calls.  The alternatives
+  that `fᵢ` does not take are passed along unchanged in its recursive calls.  An implicit
+  argument of `fᵢ` that `f` does not have is solved by unification: e.g. a propositional
+  `Sat {S} (L : S → Set P) : S → …` composes into an LTL `Sat (σ : Nat → Set P) : Nat →
+  …` with `S := Nat`.  The alternatives
   `alts` (`| pattern => rhs`, in which the arguments named in `binders` are in scope)
   come first; the cases of the constructors they do not cover entirely (with a pattern
   whose arguments are all variables or `_`) are then generated from the `fᵢ`, so an
