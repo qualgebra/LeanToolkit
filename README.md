@@ -13,6 +13,8 @@ This is a prototype implementation of an inductive type composition framework in
 
 An installation of Lean 4 (including `elan` and `lake`) is required.
 
+The library is built with Lean 4 v4.33.1 (see `lean-toolchain`).
+
 To build the project:
 
 `lake build`
@@ -21,4 +23,46 @@ And to run the test cases and the case study:
 
 `lake test`
 
+`lake build CaseStudy` builds all the case study files (including `CaseStudy/K3.lean`,
+which the test driver cannot import next to `CaseStudy/CaseStudy.lean`).
+
 Each of the test cases uses the `#print` command to display the result of the test case, and the `#guard_msgs` command to compare it against the expected result. 
+
+## Usage
+
+The library's files are `module`s, so it can be imported from module and non-module
+files alike.
+
+```lean
+import LeanToolkit
+
+/-- LTL formulas: the propositional connectives and the temporal operators. -/
+inductive Formula := Prop'.Formula |+ Temp.Formula
+  deriving DecidableEq
+
+fn Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := Prop'.Sat |+ Temp.Sat
+```
+
+* `inductive T sig? := A |+ B | extra… deriving …` sums the inductive types `A` and `B`
+  (which may take type parameters and indices), keeping their constructors' doc
+  comments, and generates `SubType A T` coercions and `CoeDep` coercions back from
+  each constructor.  Declaration modifiers (a doc comment, attributes, visibility) go
+  on `T`.
+* `fn f binders* : type := f₁ |+ f₂ alts*` defines `f` by matching on its first explicit
+  argument whose type is a sum (the discriminant, at any position).  The alternatives
+  `alts` (`| pattern => rhs`, in which the arguments named in `binders` are in scope)
+  come first; the cases of the constructors they do not cover entirely (with a pattern
+  whose arguments are all variables or `_`) are then generated from the `fᵢ`, so an
+  alternative with nested patterns (where features interact) takes precedence over the
+  generated case of its constructor.  For a definition `fᵢ`, its own cases are inlined from its unfolding
+  equation (`fᵢ.eq_def`), with the recursive calls redirected to `f`; in a module, it
+  must be `@[expose]`d to be composed from another module.  A theorem `fᵢ` (no
+  unfolding equation) is called in the cases of the non-recursive constructors; the
+  recursive ones must be given in `alts`.  A function into `Prop` is declared as a
+  theorem.  (`fn` replaces the former `fnRec`.)
+
+The sums and composed functions are recorded in persistent environment extensions, so
+a sum declared in one file can be composed over in another.  The commands add the
+tokens `fn` and `|+`; in a module, a private `import LeanToolkit` keeps
+them from leaking to the module's importers (the `SubType` class lives in
+`LeanToolkit.Common`, which can be imported publicly).

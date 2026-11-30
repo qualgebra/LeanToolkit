@@ -3,9 +3,18 @@
 
   A syntactic extension for summing up inductive types.
 -/
-import LeanToolkit.Common
-import LeanToolkit.Coe
-import LeanToolkit.Subtype
+module
+
+public import LeanToolkit.Common
+public import LeanToolkit.Coe
+public import LeanToolkit.Subtype
+public meta import LeanToolkit.Common
+public meta import LeanToolkit.Coe
+public meta import LeanToolkit.Subtype
+
+public meta section
+
+namespace LeanToolkit
 
 open Lean Lean.Meta Elab Command
 open Lean.Elab.Term
@@ -68,10 +77,9 @@ private def checkTypeCompat
       if ts.isEmpty then return t
       else
         let e ← checkTypeCompat ts lhs subs
-        let c ←
-          if ←((isDefEq t e))
-          then return e
-          else throwError m!"{t} and {e} are different types."
+        if ← isDefEq t e
+        then return e
+        else throwError m!"{t} and {e} are different types."
 
 private def concatConstructors
   (css: List (List TracedConstructor))
@@ -114,7 +122,7 @@ def typeSumImp
   (ts: List InductiveVal)
   (expectedType?: Option Expr)
   (lhs:Name):
-TermElabM (List TracedConstructor × Expr × List Binding) := do
+TermElabM (List TracedConstructor × Expr) := do
   let mut e: Expr := .const (Name.anonymous) []
   let mut deltas: List Nat := ts.map (λ _ ↦ 0)
 
@@ -130,7 +138,6 @@ TermElabM (List TracedConstructor × Expr × List Binding) := do
 
   if deltas.isEmpty then throwError "Incompatible types"
 
-  let (bvars, _) ← toParams e #[]
   let css ← (List.zip ts deltas).mapM getCtors
 
   let cs' ← concatConstructors css
@@ -150,7 +157,7 @@ TermElabM (List TracedConstructor × Expr × List Binding) := do
                 | none => t'
       return TracedConstructor.mk n.name t' n.source n.extraParams) cs'
 
-  return ⟨cObjs, e, bvars⟩
+  return ⟨cObjs, e⟩
 
 -- syntactic category for summing types
 declare_syntax_cat types
@@ -196,12 +203,22 @@ def getTypeVals(cs: TSyntax `types): TermElabM (List InductiveVal) := do
   let ns' := List.eraseDups ns
   ns'.mapM getInductiveVal
 
+/-- A doc comment node carrying `doc`. -/
+def mkDocCommentStx (doc: String): TSyntax ``Lean.Parser.Command.docComment :=
+  ⟨mkNode ``Lean.Parser.Command.docComment #[mkAtom "/--", mkAtom (doc.trimAscii.toString ++ " -/")]⟩
+
 --
 --  elaborator for type sum syntax
 --
-elab "inductive " d:ident sig':optDeclSig " := " cs':types explicitCs: ctor* : command => do
-  let mut cs := cs'
+--  `inductive T := A |+ B | extra… deriving …` declares `T` with the constructors of
+--  `A` and `B` (and the extra ones), keeping the constituents' constructor doc
+--  comments.  Modifiers (doc comment, attributes, visibility) go on `T`.
+--
+elab mods:declModifiers "inductive " d:ident sig':optDeclSig " := " cs':types
+    explicitCs:ctor* der:optDeriving : command => do
+  let cs := cs'
   let lhs := d.getId
+  let full := (← getCurrNamespace) ++ lhs
 
   let (_, optSig) := expandOptDeclSig sig'
   let expectedType ← optSig.bindM
@@ -209,21 +226,31 @@ elab "inductive " d:ident sig':optDeclSig " := " cs':types explicitCs: ctor* : c
 
   let ts ← liftTermElabM <| getTypeVals cs
 
-  let ⟨cObjs, e, _⟩ ← liftTermElabM <| typeSumImp ts expectedType lhs
+  let ⟨cObjs, e⟩ ← liftTermElabM <| typeSumImp ts expectedType lhs
+  let env ← getEnv
   let cStx ← cObjs.mapM (λ c ↦ do
-        match c.type with
-        | some t' =>
-            let t ← liftTermElabM <| PrettyPrinter.delab t'
-            `(ctor| |$(mkIdent c.name):ident : $t:term)
-        | none => `(ctor| |$(mkIdent c.name):ident))
+        let stx: TSyntax ``ctor ← match c.type with
+          | some t' => do
+              let t ← liftTermElabM <| PrettyPrinter.delab t'
+              `(ctor| |$(mkIdent c.name):ident : $t:term)
+          | none => `(ctor| |$(mkIdent c.name):ident)
+        match ← findDocString? env (c.source.name ++ c.name) with
+        | some doc => pure ⟨stx.raw.setArg 0 (mkNullNode #[mkDocCommentStx doc])⟩
+        | none => pure stx)
 
   let cStx := cStx.toArray ++ explicitCs
   let e' ← liftTermElabM <| PrettyPrinter.delab e
-  let cmd ← `(inductive $(mkIdent lhs) : $e' $cStx:ctor*)
+  let cmd ← `($mods:declModifiers inductive $(mkIdent lhs) : $e' $cStx:ctor* $der:optDeriving)
   elabCommand cmd
 
-  liftTermElabM <| addSuperType lhs (Expr.const lhs []) cObjs
+  -- the sum is registered under its full name, so it can be found from other namespaces
+  -- and files
+  let rn := fun (x: Expr) ↦ x.replace λ y ↦ if y.isConstOf lhs then some (mkConst full) else none
+  let cObjs := cObjs.map λ c ↦ { c with type := c.type.map rn }
+  liftTermElabM <| addSuperType (Expr.const full []) cObjs
 
-  let propType ← liftTermElabM <| isPropFormerType e --s.type
+  let propType ← liftTermElabM <| isPropFormerType e
   if !propType then
-    genCoeInst lhs e cObjs
+    genCoeInst lhs full e cObjs
+
+end LeanToolkit

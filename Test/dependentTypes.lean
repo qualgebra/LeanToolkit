@@ -21,7 +21,7 @@ test.dependentTypes.S.d : S
 #print S
 
 /--
-info: def test.dependentTypes.coeDep.S.foo.test.dependentTypes.Foo : {n : Nat} →
+info: @[instance_reducible] def test.dependentTypes.coeDep.S.foo.test.dependentTypes.Foo : {n : Nat} →
   {v : Vector Nat n} → CoeDep S (S.foo n v) Foo :=
 fun {n} {v} => { coe := Foo.foo n v }
 -/
@@ -38,13 +38,14 @@ fun x =>
 #print coe.test.dependentTypes.Foo.S
 
 /--
-info: def test.dependentTypes.SubType.test.dependentTypes.Foo.S : SubType Foo S :=
-{ coe := coe.test.dependentTypes.Foo.S } -/
+info: @[instance_reducible] def test.dependentTypes.SubType.test.dependentTypes.Foo.S : SubType Foo S :=
+{ coe := coe.test.dependentTypes.Foo.S }
+-/
 #guard_msgs in
 #print SubType.test.dependentTypes.Foo.S
 
 /--
-info: def test.dependentTypes.coeDep.S.d.test.dependentTypes.Dummy : CoeDep S S.d Dummy :=
+info: @[instance_reducible] def test.dependentTypes.coeDep.S.d.test.dependentTypes.Dummy : CoeDep S S.d Dummy :=
 { coe := Dummy.d }
 -/
 #guard_msgs in
@@ -60,7 +61,7 @@ fun x =>
 #print coe.test.dependentTypes.Dummy.S
 
 /--
-info: def test.dependentTypes.SubType.test.dependentTypes.Dummy.S : SubType Dummy S :=
+info: @[instance_reducible] def test.dependentTypes.SubType.test.dependentTypes.Dummy.S : SubType Dummy S :=
 { coe := coe.test.dependentTypes.Dummy.S }
 -/
 #guard_msgs in

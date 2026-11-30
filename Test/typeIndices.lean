@@ -1,6 +1,6 @@
 import LeanToolkit
 
-/- TODO: The CoeDep instances depend on type indices, and this doesn't seem to work currently. -/
+/- The CoeDep instances bind the type indices of their constructors. -/
 namespace test.typeIndices
 
 inductive T1: Nat → Type
@@ -24,7 +24,7 @@ test.typeIndices.S.C3 : S 1
 #print S
 
 /--
-info: def test.typeIndices.coeDep.S.C1.test.typeIndices.T1 : CoeDep (S 0) S.C1 (T1 0) :=
+info: @[instance_reducible] def test.typeIndices.coeDep.S.C1.test.typeIndices.T1 : CoeDep (S 0) S.C1 (T1 0) :=
 { coe := T1.C1 }
 -/
 #guard_msgs in
@@ -35,27 +35,21 @@ info: def test.typeIndices.coeDep.S.C1.test.typeIndices.T1 : CoeDep (S 0) S.C1 (
 -/
 
 /--
-info: def test.typeIndices.coeDep.S.C3.test.typeIndices.T2 : CoeDep (S 1) S.C3 (T2 1) :=
+info: @[instance_reducible] def test.typeIndices.coeDep.S.C3.test.typeIndices.T2 : CoeDep (S 1) S.C3 (T2 1) :=
 { coe := T2.C3 }
 -/
 #guard_msgs in
 #print coeDep.S.C3.test.typeIndices.T2
 
 /--
-info:
-def test.typeIndices.coe.test.typeIndices.T1.S : {a : Nat} → T1 a → S a :=
-fun {a} x =>
-  T1.brecOn x fun {a} x f =>
-    (match (motive := (a : Nat) → (x : T1 a) → T1.below x → S a) a, x with
-      | .(0), T1.C1 => fun x => S.C1
-      | .(n + 1), x.C2 => fun x => S.C2 x.1)
-      f
+info: def test.typeIndices.coe.test.typeIndices.T1.S : {a : Nat} → T1 a → S a :=
+fun {a} x => T1.brecOn x @coe.test.typeIndices.T1.S._f
 -/
 #guard_msgs in
 #print coe.test.typeIndices.T1.S
 
 /--
-info: def test.typeIndices.SubType.test.typeIndices.T1.S : {a : Nat} → SubType (T1 a) (S a) :=
+info: @[instance_reducible] def test.typeIndices.SubType.test.typeIndices.T1.S : {a : Nat} → SubType (T1 a) (S a) :=
 fun {a} => { coe := coe.test.typeIndices.T1.S }
 -/
 #guard_msgs in
@@ -72,8 +66,7 @@ fun {a} x =>
 #print coe.test.typeIndices.T2.S
 
 /--
-info:
-def test.typeIndices.SubType.test.typeIndices.T2.S : {a : Nat} → SubType (T2 a) (S a) :=
+info: @[instance_reducible] def test.typeIndices.SubType.test.typeIndices.T2.S : {a : Nat} → SubType (T2 a) (S a) :=
 fun {a} => { coe := coe.test.typeIndices.T2.S }
 -/
 #guard_msgs in
