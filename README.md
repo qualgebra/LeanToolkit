@@ -117,26 +117,38 @@ datalog {
   /-- The edges of a graph. -/
   relation edge(x : String, y : String).
   relation path(x : String, y : String).
+  /-- Reachability in a graph `E`, a parameter. -/
+  relation Reach[E : String → String → Prop](x : String, y : String).
 
   f1: edge("a", "b").
   f2: edge("b", "c").
   r1: path(x, y) :- edge(x, y).
   r2: path(x, z) :- path(x, y), edge(y, z).
+  here: Reach(E, x, x).
+  step: Reach(E, x, z) :- (E x y), Reach(E, y, z).
 
   q0: path("a", "c")?
   q1: path("b", m?)?
 }
 ```
 
-* `relation R(x₁ : T₁, …).` declares `R : T₁ → … → Prop`, an inductive predicate with one
-  constructor per fact or rule whose head is `R`, named by its label (`path.r1`): the
-  least relation closed under its rules, with an induction principle; no axioms are
-  added.  The variables of a clause become implicit arguments of its constructor; a
-  premise is an atom `R(t₁, …)` or a side condition `(p)`; an argument that is the same
-  variable everywhere is promoted to a parameter; relations depending on later ones are
-  mutual; relations and clauses can have doc comments.
-* `q: R(t₁, …)?` proves `R t₁ …` by backward chaining (`solve_by_elim`) over the facts
-  and rules and the lemmas listed in `use l₁, … .`, as the theorem `q`; identifiers ending
+* `relation R[p₁ : P₁, …](x₁ : T₁, …).` declares `R (p₁ : P₁) … : T₁ → … → Prop`, an
+  inductive predicate with the parameters `pᵢ` and one constructor per fact or rule
+  whose head is `R`, named by its label (`path.r1`): the least relation closed under its
+  rules, with an induction principle; no axioms are added.  A parameter can also be any
+  binder (`[{α : Type}, M : DFA α σ]`).  An atom on `R` gives the explicit parameters
+  first, as themselves: `R(p₁, …, t₁, …)`.  With declared parameters (even `[]`) these are
+  exactly the parameters; without, Lean may promote an argument that is the same
+  variable everywhere to a parameter.
+* The variables of a clause become implicit arguments of its constructor, in order of
+  first occurrence.  A label can bind them explicitly instead, to fix their order, types
+  or binder kinds: `post {e s e' s'}: Fwd(e', s') :- …`, `refl (x): Eq(x, x).`.
+* A premise is an atom `R(t₁, …)` or a side condition `(p)`; relations depending on
+  later ones are mutual; relations and clauses can have doc comments.
+* `q: R(t₁, …)?` proves `R t₁ …` by backward chaining (`solve_by_elim`) over the
+  constructors of `R` and of the relations its constructors' premises mention
+  (transitively; relations declared with plain `inductive` included), the earlier
+  queries, and the lemmas listed in `use l₁, … .`, as the theorem `q`; identifiers ending
   in `?` are unknowns solved by the search.
 * `LeanToolkit.BackChain` provides `back_chaining l₁ … lₙ`, the search as a tactic,
   closing side goals with `simp`.
