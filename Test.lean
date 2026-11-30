@@ -12,5 +12,6 @@ import Test.extraArgs
 import Test.sumOfSums
 import Test.reflexive
 import Test.universes
+import Test.enum
 import Test.CrossFile.Fn
 import CaseStudy.CaseStudy
