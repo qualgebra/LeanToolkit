@@ -5,3 +5,5 @@ module
 public import LeanToolkit.TypeSum
 public import LeanToolkit.FnSum
 public import LeanToolkit.Enum
+public import LeanToolkit.Datalog
+public import LeanToolkit.BackChain
