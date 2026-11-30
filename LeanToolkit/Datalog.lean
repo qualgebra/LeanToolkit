@@ -20,15 +20,18 @@
   ```
 
   * `relation R[p₁ : P₁, …](x₁ : T₁, …).` declares the relation
-    `R (p₁ : P₁) … : T₁ → … → Prop`; the parameters `[p₁ : P₁, …]` are optional.  Each
-    fact and rule whose head is `R` becomes a constructor of the inductive predicate `R`,
-    named by its label: `R` is the *least* relation closed under its rules, with an
-    induction principle, as in Datalog.  An atom on `R` gives the parameters first,
-    `R(p₁, …, t₁, …)`, as the parameters themselves.  The free variables of a rule
-    (identifiers that do not resolve to anything) become implicit arguments of its
-    constructor.  Without declared parameters, Lean may still promote an argument that
-    is the same variable everywhere to a parameter.  Relations that depend on each other
-    are declared as mutual inductives.
+    `R (p₁ : P₁) … : T₁ → … → Prop`; the parameters (any binders: `x : T`, `{α : Type}`, …)
+    are optional.  Each fact and rule whose head is `R` becomes a constructor of the
+    inductive predicate `R`, named by its label: `R` is the *least* relation closed under
+    its rules, with an induction principle, as in Datalog.  An atom on `R` gives the
+    explicit parameters first, `R(p₁, …, t₁, …)`, as the parameters themselves.  With
+    declared parameters (even `[]`) these are exactly the parameters; otherwise Lean may
+    promote an argument that is the same variable everywhere to a parameter.  Relations
+    that depend on each other are declared as mutual inductives.
+  * The free variables of a clause (identifiers that do not resolve to anything) become
+    implicit arguments of its constructor, in order of first occurrence; the label can
+    bind them instead, giving their order, types and binder kinds:
+    `post {e s e' s'}: Fwd(e', s') :- …`.
   * A premise is an atom `R(t₁, …)` or a parenthesised proposition `(p)`, a side
     condition.  Doc comments can be put on relations, facts and rules.
   * `q: R(t₁, …)?` is a query, answered by backward chaining (`solve_by_elim`, which
@@ -72,13 +75,22 @@ syntax ident " : " term : dl_field
 
 -- `both`: `relation` and `use` are not keywords, but lead their statements
 declare_syntax_cat dl_statement (behavior := both)
+-- a parameter: `x : T` (explicit), or any binder (`{n : Nat}`, `[DecidableEq α]`)
+declare_syntax_cat dl_param
+syntax ident " : " term : dl_param
+syntax bracketedBinder : dl_param
+
 declare_syntax_cat dl_params
-syntax "[" dl_field,* "]" : dl_params
+syntax "[" dl_param,* "]" : dl_params
 
 syntax (name := dlRelation) (docComment)? &"relation" ident (dl_params)? "(" dl_field,* ")" "." :
   dl_statement
-syntax (name := dlFact) (docComment)? (atomic(ident " : "))? dl_fact : dl_statement
-syntax (name := dlRule) (docComment)? (atomic(ident " : "))? dl_rule : dl_statement
+-- a fact or rule can bind its variables explicitly after its label, to give their order,
+-- types and binder kinds: `post {e s e' s'}: …`
+syntax (name := dlFact) (docComment)?
+  (atomic(ident (ppSpace bracketedBinder)* " : "))? dl_fact : dl_statement
+syntax (name := dlRule) (docComment)?
+  (atomic(ident (ppSpace bracketedBinder)* " : "))? dl_rule : dl_statement
 syntax (name := dlQuery) (atomic(ident " : "))? dl_query : dl_statement
 syntax (name := dlUse) &"use" ident,+ "." : dl_statement
 
@@ -89,6 +101,10 @@ def optDoc (s : Syntax) : Option (TSyntax ``Lean.Parser.Command.docComment) :=
 /-- The label of an optional `ident ":"` node. -/
 def optLabel (s : Syntax) : Option Ident :=
   if s.getNumArgs == 0 then none else some ⟨s[0]⟩
+
+/-- The binders after the label of an optional `ident bracketedBinder* ":"` node. -/
+def optBinders (s : Syntax) : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) :=
+  if s.getNumArgs == 0 then #[] else s[1].getArgs.map (⟨·⟩)
 
 /-- An atom as a proposition, and the relation it applies (`none` for a side
 condition `(p)`). -/
@@ -102,7 +118,10 @@ def parseAtom : TSyntax `dl_atom → CommandElabM (Term × Option Ident)
 /-- A relation declared in a block. -/
 structure Relation where
   name : Ident
-  params : Array (Ident × Term)
+  params : Array (TSyntax ``Lean.Parser.Term.bracketedBinder)
+  /-- Whether the parameters were declared (`[…]`): then they are exactly the
+  parameters, and Lean does not promote indices. -/
+  declared : Bool
   fields : Array (Ident × Term)
   doc : Option (TSyntax ``Lean.Parser.Command.docComment)
 
@@ -110,6 +129,7 @@ structure Relation where
 structure Clause where
   label : Option Ident
   doc : Option (TSyntax ``Lean.Parser.Command.docComment)
+  binders : Array (TSyntax ``Lean.Parser.Term.bracketedBinder)
   head : TSyntax `dl_atom
   body : Array (TSyntax `dl_atom)
   ref : Syntax
@@ -184,13 +204,14 @@ def relationDecl (r : Relation) (cs : Array (Nat × Clause)) :
     let (h, _) ← parseAtom c.head
     let body ← c.body.mapM fun b => return (← parseAtom b).1
     let t ← body.foldrM (fun p q => `($p → $q)) h
+    let t ← if c.binders.isEmpty then pure t else `(∀ $c.binders*, $t)
     let n := c.label.getD (mkIdent (Name.mkSimple s!"clause{i}"))
     match c.doc with
     | some d => `(Lean.Parser.Command.ctor| $d:docComment | $n:ident : $t)
     | none => `(Lean.Parser.Command.ctor| | $n:ident : $t)
   -- (the field names only document the relation)
   let sig ← r.fields.foldrM (fun (_, ty) s => `($ty → $s)) (← `(Prop))
-  let ps ← r.params.mapM fun (x, ty) => `(Lean.Parser.Term.bracketedBinderF| ($x : $ty))
+  let ps := r.params
   match r.doc with
   | some d => `(command| $d:docComment inductive $r.name:ident $ps* : $sig where $ctors:ctor*)
   | none => `(command| inductive $r.name:ident $ps* : $sig where $ctors:ctor*)
@@ -210,17 +231,23 @@ elab "datalog" "{" ss:dl_statement* "}" : command => do
       let field (f : Syntax) : CommandElabM (Ident × Term) := do
         let `(dl_field| $x:ident : $ty:term) := f | throwErrorAt f "datalog: unexpected field"
         pure (x, ty)
+      let param (p : Syntax) : CommandElabM (TSyntax ``Lean.Parser.Term.bracketedBinder) := do
+        match p with
+        | `(dl_param| $x:ident : $ty:term) => `(Lean.Parser.Term.bracketedBinderF| ($x : $ty))
+        | _ => pure ⟨p[0]⟩
       let ps ← if s.raw[3].getNumArgs == 0 then pure #[]
-        else s.raw[3][0][1].getSepArgs.mapM field
+        else s.raw[3][0][1].getSepArgs.mapM param
       let fs ← s.raw[5].getSepArgs.mapM field
-      rels := rels.push { name := ⟨s.raw[2]⟩, params := ps, fields := fs, doc := optDoc s.raw[0] }
+      rels := rels.push ⟨⟨s.raw[2]⟩, ps, s.raw[3].getNumArgs != 0, fs, optDoc s.raw[0]⟩
     else if k == ``dlFact then
       let f := s.raw[2]
-      clauses := clauses.push ⟨optLabel s.raw[1], optDoc s.raw[0], ⟨f[0]⟩, #[], s⟩
+      clauses := clauses.push
+        ⟨optLabel s.raw[1], optDoc s.raw[0], optBinders s.raw[1], ⟨f[0]⟩, #[], s⟩
     else if k == ``dlRule then
       let r := s.raw[2]
       clauses := clauses.push
-        ⟨optLabel s.raw[1], optDoc s.raw[0], ⟨r[0]⟩, r[2].getSepArgs.map (⟨·⟩), s⟩
+        ⟨optLabel s.raw[1], optDoc s.raw[0], optBinders s.raw[1], ⟨r[0]⟩,
+          r[2].getSepArgs.map (⟨·⟩), s⟩
     else rest := rest.push s
   -- each clause belongs to the relation of its head
   let relNames := rels.map (·.name.getId)
@@ -246,8 +273,10 @@ elab "datalog" "{" ss:dl_statement* "}" : command => do
         #[⟨mkNode ``Lean.Parser.Command.mutual
           #[mkAtom "mutual", mkNullNode (decls.map (·.raw)), mkAtom "end"]⟩]
       else decls
+    let promote := !rels.any (·.declared)
     for cmd in cmds do
-      let opts (o : Options) := (o.setBool `autoImplicit true).setBool `relaxedAutoImplicit true
+      let opts (o : Options) := ((o.setBool `autoImplicit true).setBool `relaxedAutoImplicit
+        true).setBool `inductive.autoPromoteIndices promote
       withScope (fun sc => { sc with opts := opts sc.opts }) (elabCommand cmd)
   -- then the `use` statements and queries, in order
   for s in rest do

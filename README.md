@@ -133,13 +133,18 @@ datalog {
 ```
 
 * `relation R[p₁ : P₁, …](x₁ : T₁, …).` declares `R (p₁ : P₁) … : T₁ → … → Prop`, an
-  inductive predicate with the parameters `pᵢ` (optional) and one constructor per fact or
-  rule whose head is `R`, named by its label (`path.r1`): the least relation closed
-  under its rules, with an induction principle; no axioms are added.  An atom on `R`
-  gives the parameters first, as themselves: `R(p₁, …, t₁, …)`.  The variables of a
-  clause become implicit arguments of its constructor; a premise is an atom `R(t₁, …)`
-  or a side condition `(p)`; relations depending on later ones are mutual; relations and
-  clauses can have doc comments.
+  inductive predicate with the parameters `pᵢ` and one constructor per fact or rule
+  whose head is `R`, named by its label (`path.r1`): the least relation closed under its
+  rules, with an induction principle; no axioms are added.  A parameter can also be any
+  binder (`[{α : Type}, M : DFA α σ]`).  An atom on `R` gives the explicit parameters
+  first, as themselves: `R(p₁, …, t₁, …)`.  With declared parameters (even `[]`) these are
+  exactly the parameters; without, Lean may promote an argument that is the same
+  variable everywhere to a parameter.
+* The variables of a clause become implicit arguments of its constructor, in order of
+  first occurrence.  A label can bind them explicitly instead, to fix their order, types
+  or binder kinds: `post {e s e' s'}: Fwd(e', s') :- …`, `refl (x): Eq(x, x).`.
+* A premise is an atom `R(t₁, …)` or a side condition `(p)`; relations depending on
+  later ones are mutual; relations and clauses can have doc comments.
 * `q: R(t₁, …)?` proves `R t₁ …` by backward chaining (`solve_by_elim`) over the
   constructors of `R` and of the relations its constructors' premises mention
   (transitively; relations declared with plain `inductive` included), the earlier

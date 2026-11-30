@@ -86,6 +86,63 @@ datalog {
 qr: Reach(Succ, 1, 3)?
 }
 
+-- an implicit parameter: atoms give only the explicit arguments
+datalog {
+
+relation Mem[{α : Type}](a : α, l : List α).
+
+head: Mem(a, a :: l).
+tail: Mem(a, b :: l) :- Mem(a, l).
+
+qm: Mem(2, [1, 2, 3])?
+}
+
+/--
+info: inductive test.datalog.Mem : {α : Type} → α → List α → Prop
+number of parameters: 1
+constructors:
+test.datalog.Mem.head : ∀ {α : Type} {a : α} {l : List α}, Mem a (a :: l)
+test.datalog.Mem.tail : ∀ {α : Type} {a : α} {l : List α} {b : α}, Mem a l → Mem a (b :: l)
+-/
+#guard_msgs in
+#print Mem
+
+/-! ### Clause binders: order, types and explicit arguments -/
+
+datalog {
+
+-- `[]`: no parameters (otherwise Lean would promote `m`, the same everywhere)
+relation Le[](m : Nat, n : Nat).
+
+-- without binders, the variables are implicit, in order of first occurrence (`n m`)
+step: Le(m, n + 1) :- Le(m, n).
+-- with binders: explicit `n`, and the order and types given
+refl (n : Nat): Le(n, n).
+}
+
+/--
+info: inductive test.datalog.Le : Nat → Nat → Prop
+number of parameters: 0
+constructors:
+test.datalog.Le.step : ∀ {m n : Nat}, Le m n → Le m (n + 1)
+test.datalog.Le.refl : ∀ (n : Nat), Le n n
+-/
+#guard_msgs in
+#print Le
+
+datalog {
+
+relation Sub(s : List Nat, t : List Nat).
+
+-- `x` gets its type from the binder, not from `insert`
+cons {x : Nat} {s t}: Sub(x :: s, x :: t) :- Sub(s, t).
+nil: Sub([], []).
+}
+
+/-- info: @Sub.cons : ∀ {x : Nat} {s t : List Nat}, Sub s t → Sub (x :: s) (x :: t) -/
+#guard_msgs in
+#check @Sub.cons
+
 /-! ### Mutually recursive relations -/
 
 datalog {
