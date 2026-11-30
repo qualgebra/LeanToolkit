@@ -45,8 +45,10 @@ fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := P
 
 * `inductive T sig? := A |+ B | extra… deriving …` sums the inductive types `A` and `B`
   (which may take type parameters and indices), keeping their constructors' doc
-  comments, and generates `SubType A T` coercions and `CoeDep` coercions back from
-  each constructor.  Declaration modifiers (a doc comment, attributes, visibility) go
+  comments and field names, and generates `SubType A T` coercions and `CoeDep`
+  coercions back from each constructor.  A sum can itself be a constituent of another
+  sum (e.g. `Prop'.Formula |+ Temporal.Formula` with `Temporal.Formula := Past.Formula
+  |+ Future.Formula`).  Declaration modifiers (a doc comment, attributes, visibility) go
   on `T`.
 * `fnsum f binders* : type := f₁ |+ f₂ alts*` defines `f` by matching on its first
   explicit argument whose type is a sum (the discriminant, at any position).  The

@@ -203,6 +203,16 @@ def getTypeVals(cs: TSyntax `types): TermElabM (List InductiveVal) := do
   let ns' := List.eraseDups ns
   ns'.mapM getInductiveVal
 
+/-- The binders of a constructor type, with distinct accessible names, without
+reducing it (it mentions the sum, which is not declared yet). -/
+partial def ctorTelescope (t: Expr) (xs: Array Expr) (used: Array Name)
+    (k: Array Expr → Expr → TermElabM α): TermElabM α :=
+  match t with
+  | .forallE n d b bi =>
+    let n' := saneName n used
+    withLocalDecl n' bi d λ x ↦ ctorTelescope (b.instantiate1 x) (xs.push x) (used.push n') k
+  | t => k xs t
+
 /-- A doc comment node carrying `doc`. -/
 def mkDocCommentStx (doc: String): TSyntax ``Lean.Parser.Command.docComment :=
   ⟨mkNode ``Lean.Parser.Command.docComment #[mkAtom "/--", mkAtom (doc.trimAscii.toString ++ " -/")]⟩
@@ -230,9 +240,21 @@ elab mods:declModifiers "inductive " d:ident sig':optDeclSig " := " cs':types
   let env ← getEnv
   let cStx ← cObjs.mapM (λ c ↦ do
         let stx: TSyntax ``ctor ← match c.type with
-          | some t' => do
-              let t ← liftTermElabM <| PrettyPrinter.delab t'
-              `(ctor| |$(mkIdent c.name):ident : $t:term)
+          | some t' => liftTermElabM do
+              -- the fields as named binders, so that the constituents' field names are
+              -- kept (an arrow would give them all the same inaccessible name)
+              ctorTelescope t' #[] #[] λ xs r ↦ do
+                let bs ← xs.mapM λ x ↦ do
+                  let d ← x.fvarId!.getDecl
+                  let n := mkIdent d.userName
+                  let ty ← PrettyPrinter.delab d.type
+                  match d.binderInfo with
+                  | .implicit => `(bracketedBinder| {$n : $ty})
+                  | .strictImplicit => `(bracketedBinder| ⦃$n : $ty⦄)
+                  | .instImplicit => `(bracketedBinder| [$n : $ty])
+                  | .default => `(bracketedBinder| ($n : $ty))
+                let r ← PrettyPrinter.delab r
+                `(ctor| |$(mkIdent c.name):ident $bs:bracketedBinder* : $r:term)
           | none => `(ctor| |$(mkIdent c.name):ident)
         match ← findDocString? env (c.source.name ++ c.name) with
         | some doc => pure ⟨stx.raw.setArg 0 (mkNullNode #[mkDocCommentStx doc])⟩

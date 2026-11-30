@@ -65,7 +65,7 @@ Val.T : Val Term.True
 Val.F : Val Term.False
 Val.Z : Val Term.Zero
 Val.S : ∀ (v : Term), Val v → Val v.Succ
-Val.A : ∀ {t : Term} (x : STLC.Var) (τ : T) (a : Term), Val (Term.Abs x τ t)
+Val.A : ∀ {t : Term} (x : STLC.Var) (τ : T) (b : Term), Val (Term.Abs x τ t)
 -/
 #guard_msgs in
 #print Val
