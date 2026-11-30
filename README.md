@@ -76,6 +76,31 @@ fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := P
 
 The sums and composed functions are recorded in persistent environment extensions, so
 a sum declared in one file can be composed over in another.  The commands add the
-tokens `fnsum` and `|+`; in a module, a private `import LeanToolkit` keeps
+tokens `fnsum`, `|+` and `enum`; in a module, a private `import LeanToolkit` keeps
 them from leaking to the module's importers (the `SubType` class lives in
 `LeanToolkit.Common`, which can be imported publicly).
+
+### Enumerations
+
+`LeanToolkit.Enum` (also imported by `LeanToolkit`) provides the `enum` command for
+finite enumeration types:
+
+```lean
+import LeanToolkit.Enum
+
+/-- The colours of a traffic light. -/
+enum Colour where
+  | red
+  | green
+  | yellow
+  deriving Repr
+```
+
+declares `Colour` as `inductive` would (every constructor must be a constant), with
+`DecidableEq Colour` and `LeanToolkit.Enumerable Colour`: the list of its values, in
+declaration order, with which `∀ c : Colour, …` and `∃ c : Colour, …` are decidable.
+Further classes can be derived after `deriving`; a private type gets a private instance.
+`Enumerable` only needs Lean's core library; with Mathlib, one instance
+`[Enumerable α] [DecidableEq α] : FinEnum α := FinEnum.ofNodupList Enumerable.all
+Enumerable.complete Enumerable.nodup` gives `FinEnum` (hence `Fintype` and `Finite`)
+for every enumeration.

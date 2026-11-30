@@ -4,3 +4,4 @@ module
 
 public import LeanToolkit.TypeSum
 public import LeanToolkit.FnSum
+public import LeanToolkit.Enum
