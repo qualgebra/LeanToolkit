@@ -40,7 +40,7 @@ Term.isZero : Term → Term
 #guard_msgs in
 #print Term
 
-fn countNodes: Term → Nat := Boolean.countNodes |+ Nat.countNodes |+ STLC.countNodes
+fnsum countNodes: Term → Nat := Boolean.countNodes |+ Nat.countNodes |+ STLC.countNodes
 | Term.isZero t => 1 + countNodes t
 
 /--
@@ -83,7 +83,7 @@ Val.A : ∀ {t : Term} (x : STLC.Var) (τ : T) (a : Term), Val (Term.Abs x τ t)
 --   | .App t₁ t₂ => by simp[countNodes, Nat.succ_add]
 --   | .isZero t => by simp[countNodes, Nat.succ_add]
 
-fn notEmpty (t: Term) : countNodes t > 0 := Boolean.notEmpty |+ Nat.notEmpty |+ STLC.notEmpty
+fnsum notEmpty (t: Term) : countNodes t > 0 := Boolean.notEmpty |+ Nat.notEmpty |+ STLC.notEmpty
 | .If c t e   => by simp[countNodes, Nat.succ_add]
 | .Succ t     => by simp[countNodes, Nat.succ_add]
 | .Pred t     => by simp[countNodes, Nat.succ_add]
@@ -104,7 +104,7 @@ def Context := STLC.Var → T
 instance: SubType STLC.Context Context where
   coe f := λ x ↦ f x
 #check STLC.augment
-fn augment: STLC.Context → STLC.Var → STLC.T → STLC.Context := STLC.augment
+fnsum augment: STLC.Context → STLC.Var → STLC.T → STLC.Context := STLC.augment
 #check STLC.augment
 #print STLC.augment
 #check augment
@@ -116,7 +116,7 @@ def Context := STLC.Var → T
 instance: SubType STLC.Context Context where
   coe f := λ x ↦ f x
 
-fn augment: Context → STLC.Var → T → Context := STLC.augment
+fnsum augment: Context → STLC.Var → T → Context := STLC.augment
 
 /--
 info: def augment : Context → STLC.Var → T → Context :=

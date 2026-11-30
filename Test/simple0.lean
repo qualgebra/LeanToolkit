@@ -96,7 +96,7 @@ def f1: T1 → Char
 def f2: T2 → Char
 | T2.C2a => 'a'
 
-fn fSum: S → Char := f1 |+ f2
+fnsum fSum: S → Char := f1 |+ f2
 
 /--
 info: def fSum : S → Char :=

@@ -85,12 +85,12 @@ example : Prop'.Formula Nat := (Formula.atom 3 : Formula Nat)
 variable {P : Type}
 
 /-- The size of a formula. -/
-fn size {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
+fnsum size {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
 
 example : size (.next (.or (.atom 1) (.not (.atom 2))) : Formula Nat) = 5 := rfl
 
 -- the discriminant is the third argument
-fn Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := Prop'.Sat |+ Temp.Sat
+fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := Prop'.Sat |+ Temp.Sat
 
 example (σ : Nat → P → Prop) (i : Nat) (p : P) : Sat σ i (.atom p) ↔ σ i p := Iff.rfl
 example (σ : Nat → P → Prop) (i : Nat) (φ : Formula P) :
@@ -101,7 +101,7 @@ example (σ : Nat → P → Prop) (i : Nat) (φ : Formula P) :
     Sat σ i (.not φ) ↔ ¬ Sat σ i φ := by simp [Sat]
 
 -- cases given by hand (here, most of them) can use the named arguments
-fn Sat' {P : Type} (σ : Nat → P → Prop) (i : Nat) (φ : Formula P) : Prop :=
+fnsum Sat' {P : Type} (σ : Nat → P → Prop) (i : Nat) (φ : Formula P) : Prop :=
     Prop'.Sat |+ Temp.Sat
   | .not φ => ¬ Sat' σ i φ
   | .or φ ψ => Sat' σ i φ ∨ Sat' σ i ψ
@@ -122,7 +122,7 @@ example (σ : Nat → P → Prop) (i : Nat) (p : P) : Sat σ i (.atom p) = σ i 
 example (p : Nat) : size (.atom p : Formula Nat) = 1 := by simp [size]
 
 -- a case given by hand replaces the generated one
-fn size' {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
+fnsum size' {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
   | .next φ => size' φ + 10
 
 example : size' (.next (.atom 1) : Formula Nat) = 11 := rfl
@@ -130,7 +130,7 @@ example : size' (.not (.atom 1) : Formula Nat) = 2 := rfl
 
 -- a nested pattern (an interaction of the two components) only covers part of the
 -- `next` case: the generated `next` case, after it, covers the rest
-fn size'' {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
+fnsum size'' {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
   | .next (.atom _) => 0
 
 example : size'' (.next (.atom 1) : Formula Nat) = 0 := rfl
@@ -138,7 +138,7 @@ example : size'' (.next (.next (.atom 1)) : Formula Nat) = 1 := rfl
 example : size'' (.until (.next (.atom 1)) (.atom 2) : Formula Nat) = 2 := rfl
 
 -- an alternative matching anything covers all the remaining cases
-fn depth₀ {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
+fnsum depth₀ {P : Type} : Formula P → Nat := Prop'.size |+ Temp.size
   | .atom _ => 0
   | _ => 1
 
@@ -152,12 +152,12 @@ theorem Temp.size_pos : ∀ φ : Temp.Formula P, 0 < Temp.size φ := by
   intro φ; cases φ <;> simp [Temp.size]
 
 /--
-error: fn: test.params.LTL.Prop'.size_pos has no unfolding equation (is it a theorem?); give the not case explicitly
+error: fnsum: test.params.LTL.Prop'.size_pos has no unfolding equation (is it a theorem?); give the not case explicitly
 -/
 #guard_msgs in
-fn size_pos {P : Type} (φ : Formula P) : 0 < size φ := Prop'.size_pos |+ Temp.size_pos
+fnsum size_pos {P : Type} (φ : Formula P) : 0 < size φ := Prop'.size_pos |+ Temp.size_pos
 
-fn size_pos' {P : Type} (φ : Formula P) : 0 < size φ := Prop'.size_pos |+ Temp.size_pos
+fnsum size_pos' {P : Type} (φ : Formula P) : 0 < size φ := Prop'.size_pos |+ Temp.size_pos
   | .not _ | .or _ _ | .next _ | .until _ _ => by simp [size]
 
 example : 0 < size (.atom 1 : Formula Nat) := size_pos' _

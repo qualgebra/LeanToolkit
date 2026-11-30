@@ -81,7 +81,7 @@ Term.Imp : Term → Term → Term
 #guard_msgs in
 #print Term
 
-fn count_nodes: Term → Nat := Bool.count_nodes |+ Ops.count_nodes
+fnsum count_nodes: Term → Nat := Bool.count_nodes |+ Ops.count_nodes
 
 /--
 info: def count_nodes : Term → Nat :=
@@ -90,7 +90,7 @@ fun a => Term.brecOn a count_nodes._f
 #guard_msgs in
 #print count_nodes
 
-fn positiveSize(x: Term): count_nodes x > 0 := Bool.positiveSize |+ Ops.positiveSize
+fnsum positiveSize(x: Term): count_nodes x > 0 := Bool.positiveSize |+ Ops.positiveSize
 | .Neg x   => by simp[count_nodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
 | .And x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
 | .Or x y  => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
@@ -168,7 +168,7 @@ info: @[instance_reducible] def coeDep.K3Term.T.Bool.Term : CoeDep K3Term K3Term
 #guard_msgs in
 #print coeDep.K3Term.T.Bool.Term
 
-fn K3count_nodes: K3Term → Nat := Bool.count_nodes |+ Indet.count_nodes |+ Ops.count_nodes
+fnsum K3count_nodes: K3Term → Nat := Bool.count_nodes |+ Indet.count_nodes |+ Ops.count_nodes
 
 /--
 info: def K3count_nodes : K3Term → Nat :=
@@ -177,7 +177,7 @@ fun a => K3Term.brecOn a K3count_nodes._f
 #guard_msgs in
 #print K3count_nodes
 
-fn K3positiveSize(x: K3Term): K3count_nodes x > 0 := Bool.positiveSize |+ Indet.positiveSize |+ Ops.positiveSize
+fnsum K3positiveSize(x: K3Term): K3count_nodes x > 0 := Bool.positiveSize |+ Indet.positiveSize |+ Ops.positiveSize
 | .Neg x   => by simp[K3count_nodes]; omega
 | .And x y => by simp[K3count_nodes]; omega
 | .Or x y  => by simp[K3count_nodes]; omega

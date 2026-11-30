@@ -8,5 +8,6 @@ import Test.typeIndices
 import Test.dependentTypes
 import Test.compose0
 import Test.params
+import Test.extraArgs
 import Test.CrossFile.Fn
 import CaseStudy.CaseStudy

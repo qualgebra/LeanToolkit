@@ -48,7 +48,7 @@ def index1: T1 → Nat
 def index2: T2 → Nat
 | .C2a => 1
 
-fn indexS: S → Nat := index1 |+ index2
+fnsum indexS: S → Nat := index1 |+ index2
 
 /--
 info: def indexS : S → Nat :=
