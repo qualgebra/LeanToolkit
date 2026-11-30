@@ -84,18 +84,8 @@ Term.Imp : Term → Term → Term
 fn count_nodes: Term → Nat := Bool.count_nodes |+ Ops.count_nodes
 
 /--
-info:
-def count_nodes : Term → Nat :=
-fun x =>
-  Term.brecOn x fun x f =>
-    (match (motive := (x : Term) → Term.below x → Nat) x with
-      | Term.T => fun x => Bool.count_nodes Bool.Term.T
-      | Term.F => fun x => Bool.count_nodes Bool.Term.F
-      | Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | Term.Or t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | Term.Neg t => fun x => 1 + x.1)
-      f
+info: def count_nodes : Term → Nat :=
+fun a => Term.brecOn a count_nodes._f
 -/
 #guard_msgs in
 #print count_nodes
@@ -107,8 +97,7 @@ fn positiveSize(x: Term): count_nodes x > 0 := Bool.positiveSize |+ Ops.positive
 | .Imp x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
 
 /--
-info:
-def positiveSize : ∀ (x : Term), count_nodes x > 0 :=
+info: theorem positiveSize : ∀ (x : Term), count_nodes x > 0 :=
 fun x =>
   match x with
   | Term.Neg x =>
@@ -166,16 +155,14 @@ fun x =>
 #print coe.Bool.Term.K3Term
 
 /--
-info:
-def SubType.Bool.Term.K3Term : SubType Bool.Term K3Term :=
+info: @[instance_reducible] def SubType.Bool.Term.K3Term : SubType Bool.Term K3Term :=
 { coe := coe.Bool.Term.K3Term }
 -/
 #guard_msgs in
 #print SubType.Bool.Term.K3Term
 
 /--
-info:
-def coeDep.K3Term.T.Bool.Term : CoeDep K3Term K3Term.T Bool.Term :=
+info: @[instance_reducible] def coeDep.K3Term.T.Bool.Term : CoeDep K3Term K3Term.T Bool.Term :=
 { coe := Bool.Term.T }
 -/
 #guard_msgs in
@@ -184,55 +171,35 @@ def coeDep.K3Term.T.Bool.Term : CoeDep K3Term K3Term.T Bool.Term :=
 fn K3count_nodes: K3Term → Nat := Bool.count_nodes |+ Indet.count_nodes |+ Ops.count_nodes
 
 /--
-info:
-def K3count_nodes : K3Term → Nat :=
-fun x =>
-  K3Term.brecOn x fun x f =>
-    (match (motive := (x : K3Term) → K3Term.below x → Nat) x with
-      | K3Term.T => fun x => Bool.count_nodes Bool.Term.T
-      | K3Term.F => fun x => Bool.count_nodes Bool.Term.F
-      | K3Term.I => fun x => Indet.count_nodes Indet.Term.I
-      | K3Term.Imp t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | K3Term.Or t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | K3Term.And t₁ t₂ => fun x => 1 + x.1.1 + x.2.1
-      | K3Term.Neg t => fun x => 1 + x.1)
-      f
+info: def K3count_nodes : K3Term → Nat :=
+fun a => K3Term.brecOn a K3count_nodes._f
 -/
 #guard_msgs in
 #print K3count_nodes
 
-fn K3positiveSize(x: Term): count_nodes x > 0 := Bool.positiveSize |+ Indet.positiveSize |+ Ops.positiveSize
-| .Neg x   => by simp[count_nodes]; rw [Nat.one_add]; simp[Nat.zero_lt_succ]
-| .And x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-| .Or x y  => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
-| .Imp x y => by simp[count_nodes]; rw [Nat.one_add, Nat.succ_add]; simp[Nat.zero_lt_succ]
+fn K3positiveSize(x: K3Term): K3count_nodes x > 0 := Bool.positiveSize |+ Indet.positiveSize |+ Ops.positiveSize
+| .Neg x   => by simp[K3count_nodes]; omega
+| .And x y => by simp[K3count_nodes]; omega
+| .Or x y  => by simp[K3count_nodes]; omega
+| .Imp x y => by simp[K3count_nodes]; omega
 
 /--
-info:
-def K3positiveSize : ∀ (x : Term), count_nodes x > 0 :=
+info: theorem K3positiveSize : ∀ (x : K3Term), K3count_nodes x > 0 :=
 fun x =>
   match x with
-  | Term.Neg x =>
-    Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.one_add (count_nodes x))))
-        (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x))))
-  | Term.And x y =>
-    Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
-  | Term.Or x y =>
-    Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
-  | Term.Imp x y =>
-    Eq.mpr (id gt_iff_lt._simp_1)
-      (Eq.mpr (id (congrArg (fun _a => 0 < _a + count_nodes y) (Nat.one_add (count_nodes x))))
-        (Eq.mpr (id (congrArg (fun _a => 0 < _a) (Nat.succ_add (count_nodes x) (count_nodes y))))
-          (of_eq_true (Nat.zero_lt_succ._simp_1 (count_nodes x + count_nodes y)))))
-  | Term.T => Bool.positiveSize Bool.Term.T
-  | Term.F => Bool.positiveSize Bool.Term.F
+  | K3Term.Neg x => Eq.mpr (id gt_iff_lt._simp_1) (Decidable.byContradiction fun a => K3positiveSize._proof_1_11 x a)
+  | K3Term.And x y =>
+    Eq.mpr (id gt_iff_lt._simp_1) (Decidable.byContradiction fun a => K3positiveSize._proof_1_12 x y a)
+  | K3Term.Or x y => Eq.mpr (id gt_iff_lt._simp_1) (Decidable.byContradiction fun a => K3positiveSize._proof_1_12 x y a)
+  | K3Term.Imp x y =>
+    Eq.mpr (id gt_iff_lt._simp_1) (Decidable.byContradiction fun a => K3positiveSize._proof_1_12 x y a)
+  | K3Term.T => Bool.positiveSize Bool.Term.T
+  | K3Term.F => Bool.positiveSize Bool.Term.F
+  | K3Term.I => Indet.positiveSize Indet.Term.I
 -/
 #guard_msgs in
 #print K3positiveSize
+
+-- `fn` without alternatives inlines the cases of the constituents
+example : K3count_nodes (.And .T (.Neg .I)) = 6 := rfl
+example : count_nodes (.Imp .T .F) = 5 := rfl

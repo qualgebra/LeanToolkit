@@ -30,14 +30,14 @@ S.C2a : S
 #print S
 
 /--
-info: def coeDep.S.C1a.T1 : CoeDep S S.C1a T1 :=
+info: @[instance_reducible] def coeDep.S.C1a.T1 : CoeDep S S.C1a T1 :=
 { coe := T1.C1a }
 -/
 #guard_msgs in
 #print coeDep.S.C1a.T1
 
 /--
-info: def coeDep.S.C1b.T1 : CoeDep S S.C1b T1 :=
+info: @[instance_reducible] def coeDep.S.C1b.T1 : CoeDep S S.C1b T1 :=
 { coe := T1.C1b }
 -/
 #guard_msgs in
@@ -54,14 +54,14 @@ fun x =>
 #print coe.T1.S
 
 /--
-info: def SubType.T1.S : SubType T1 S :=
+info: @[instance_reducible] def SubType.T1.S : SubType T1 S :=
 { coe := coe.T1.S }
 -/
 #guard_msgs in
 #print SubType.T1.S
 
 /--
-info: def coeDep.S.C2a.T2 : CoeDep S S.C2a T2 :=
+info: @[instance_reducible] def coeDep.S.C2a.T2 : CoeDep S S.C2a T2 :=
 { coe := T2.C2a }
 -/
 #guard_msgs in
@@ -77,7 +77,7 @@ fun x =>
 #print coe.T2.S
 
 /--
-info: def SubType.T2.S : SubType T2 S :=
+info: @[instance_reducible] def SubType.T2.S : SubType T2 S :=
 { coe := coe.T2.S }
 -/
 #guard_msgs in
@@ -100,11 +100,11 @@ fn fSum: S → Char := f1 |+ f2
 
 /--
 info: def fSum : S → Char :=
-fun x =>
-  match x with
-  | S.C1a => f1 T1.C1a
-  | S.C1b => f1 T1.C1b
-  | S.C2a => f2 T2.C2a
+fun a =>
+  match a with
+  | S.C1a => 'a'
+  | S.C1b => 'b'
+  | S.C2a => 'a'
 -/
 #guard_msgs in
 #print fSum

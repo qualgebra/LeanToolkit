@@ -8,6 +8,7 @@ name = "LeanToolkit"
 
 [[lean_lib]]
 name = "CaseStudy"
+globs = ["CaseStudy.+"]
 
 [[lean_lib]]
 name = "Test"

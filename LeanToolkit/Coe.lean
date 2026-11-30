@@ -1,5 +1,11 @@
-import LeanToolkit.Common
---import Mathlib.Data.List.Defs
+module
+
+public import LeanToolkit.Common
+public meta import LeanToolkit.Common
+
+public meta section
+
+namespace LeanToolkit
 
 open Lean Elab Command Lean.Meta Lean.Elab.Term
 open Lean.Parser.Term
@@ -17,11 +23,10 @@ partial def typeToArgs'(t?: Option Expr) (ctxt:Array Name): CommandElabM (Array 
           if bi.isExplicit then
             let n' ← if n.isAnonymous then mkFreshBinderName else pure n
             let t' := fillinBVars t ctxt
-            --logInfo m!"abstraction: {t} {ctxt} {t'}"
-            let r ← typeToArgs' (some b) (ctxt.push n)
+            let r ← typeToArgs' (some b) (ctxt.insertIdx 0 n')
             return (r.1.push n', r.2.push t')
           else
-            typeToArgs' (some b) ctxt
+            typeToArgs' (some b) (ctxt.insertIdx 0 n)
       | _ => return (#[], #[])
   | none => return (#[], #[])
 
@@ -29,31 +34,26 @@ def typeToArgs (t?: Option Expr): CommandElabM (Array Name × Array Expr) := do
   let (a,b) ← typeToArgs' t? #[]
   return (a.reverse, b.reverse)
 
-def genCoeDepInst (composite t ctorName: Name) (ctr: TracedConstructor) (ctor rhs: TSyntax `term)
-  (args: TSyntaxArray `Lean.Parser.Term.bracketedBinder) : CommandElabM Unit := do
-
-  let instName := mkIdent <| (((`coeDep).append composite).append ctorName).append t
-  --let idComposite := mkIdent composite
-  --let id_t := mkIdent t
-  let ctorT' := if h: ctr.type.isSome then ctr.type.get h else mkConst composite []
-  let t_ctorT ← liftTermElabM <| forallTelescope ctorT' λ _ ctorT ↦ do
-    let t_ctorT ← PrettyPrinter.delab ctorT
-    let subt := ctorT.replace λ e ↦ if e.isConstOf composite then mkConst t else none
-    let t_subt ← PrettyPrinter.delab subt
-    let e ← `(CoeDep $t_ctorT $ctor $t_subt)
-    return e
-
-  --logInfo m!"t_ctorT: {t_ctorT}"
-  --let t_ctorT ← liftTermElabM <| PrettyPrinter.delab ctorT
-  --let subt := ctorT.replace λ e ↦ if e.isConstOf composite then mkConst t else none
-  --let t_subt ← liftTermElabM <| PrettyPrinter.delab subt
-  let coe := mkIdent `coe
-  let cmd ← `(instance $instName:ident $args:bracketedBinder* : $t_ctorT
-              where $coe:ident := $rhs)
-  --logInfo m!"elaborating {cmd}"
+/-- `CoeDep Super (Super.c x…) Sub`: the constructor `c` of the sum, applied to any
+arguments, coerces back into the constituent `Sub` it comes from.  The instance binds
+every argument of the constructor (type parameters and indices included). -/
+def genCoeDepInst (composite full t: Name) (ctr: TracedConstructor) : CommandElabM Unit := do
+  let instName := mkIdent <| (((`coeDep).append composite).append ctr.name).append t
+  let ctorT := ctr.type.getD (mkConst full)
+  let cmd ← liftTermElabM <| namedTelescope ctorT #[] λ xs resT => do
+    let binders ← xs.mapM λ x => do
+      let d ← x.fvarId!.getDecl
+      `(bracketedBinder| {$(mkIdent d.userName) : $(← PrettyPrinter.delab d.type)})
+    let args ← xs.mapM λ x => do return mkIdent (← x.fvarId!.getDecl).userName
+    let superT ← PrettyPrinter.delab resT
+    let subT ← PrettyPrinter.delab
+      (resT.replace λ e ↦ if e.isConstOf full then some (mkConst t) else none)
+    `(instance $instName:ident $binders:bracketedBinder* :
+        CoeDep $superT (@$(mkIdent (full ++ ctr.name)) $args*) $subT where
+        coe := @$(mkIdent (t ++ ctr.name)) $args*)
   elabCommand cmd
 
-def genForT(t composite: Name) (ctype: Expr) (cs': List TracedConstructor): CommandElabM Unit := do
+def genForT(t composite full: Name) (ctype: Expr) (cs': List TracedConstructor): CommandElabM Unit := do
   -- calculate type indices
   let (ids', ts') ← typeToArgs ctype
   let ids := ids'.map mkIdent
@@ -88,16 +88,12 @@ def genForT(t composite: Name) (ctype: Expr) (cs': List TracedConstructor): Comm
 
     --logInfo m!"isRecursiveConstructor: {c.name} {c.source.name} : {c.type}"
     if !isRecursiveConstructor c then
-      let consWithParams ← `($(mkIdent <| composite.append c.name):ident $argIds:term*)
-      let consArgs: TSyntaxArray `Lean.Parser.Term.bracketedBinder ← argIds_ts'.mapM λ (i, t) ↦ do
-        let t' ← liftTermElabM <| PrettyPrinter.delab t
-        `(bracketedBinder| {$i:ident : $t'})
-      genCoeDepInst composite t c.name c consWithParams lhs (/-bbs.append-/ consArgs)
+      genCoeDepInst composite full t c
 
     let argTerms ← argIds_ts'.mapM
       (λ (id, t') ↦ do
           --logInfo m!"names: {t'} {t}"
-          if t'.isAppOf composite then `(($coeFnName $id)) else `($id))
+          if t'.isAppOf full then `(($coeFnName $id)) else `($id))
 
     let rhs ← `($(mkIdent <| composite.append c.name):ident $argTerms:term*)
     let p ← `(matchAltExpr| | $lhs => $rhs)
@@ -136,17 +132,17 @@ def genForT(t composite: Name) (ctype: Expr) (cs': List TracedConstructor): Comm
   elabCommand coeFn
   elabCommand coeCmd
 
-def List.dedup [BEq α]: List α → List α
-| [] => []
-| x :: xs => if xs.contains x then dedup xs else x :: dedup xs
-
-def genCoeInst (composite: Name) (t: Expr) (cs: List TracedConstructor): CommandElabM Unit := do
+/-- Coercions between the sum `full` (written `composite` in generated names) and each of
+its constituents. -/
+def genCoeInst (composite full: Name) (t: Expr) (cs: List TracedConstructor): CommandElabM Unit := do
   let subtypes :=
     List.filter (not ∘ Name.isPrefixOf `hidden) <|
-    List.dedup <| cs.map (ConstantVal.name ∘ InductiveVal.toConstantVal ∘ TracedConstructor.source)
+    List.eraseDups <| cs.map (ConstantVal.name ∘ InductiveVal.toConstantVal ∘ TracedConstructor.source)
 
   -- type args
   --logInfo m!"t: {t}"
 
   for s in subtypes do
-    genForT s composite t cs
+    genForT s composite full t cs
+
+end LeanToolkit

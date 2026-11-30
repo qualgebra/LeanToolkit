@@ -1,7 +1,22 @@
 --
 --  Common.lean
 --
-import Lean
+module
+
+public import Lean
+public meta import Lean
+
+/-- `SubType tSub tSuper`: values of `tSub` coerce into `tSuper`.  Generated for each
+constituent of a type sum, and can be declared by hand (e.g. for type aliases). -/
+public class SubType (tSub tSuper: Type) extends Coe tSub tSuper
+
+public instance PolySubType {α: Type → Type} {β γ: Type} [i: SubType β γ] [f: Functor α] :
+    SubType (α β) (α γ) where
+  coe x := f.map i.coe x
+
+public meta section
+
+namespace LeanToolkit
 
 open Lean Meta Lean.Elab.Term
 
@@ -10,30 +25,52 @@ structure TracedConstructor where
   type:        Option Expr
   source:      InductiveVal
   extraParams: Nat
+  deriving Inhabited
 
+/-- A type sum `type := source₁ |+ … |+ sourceₙ`: the (fully qualified) sum type and
+its constructors, each traced back to the constituent it comes from. -/
 structure SuperType where
-  name: Name
   type: Expr
   cs: List TracedConstructor
+  deriving Inhabited
+
+/-- The constituent types of the sum. -/
+def SuperType.sources (s: SuperType): List Name :=
+  (s.cs.map (·.source.name)).eraseDups
 
 /-
-  ⟨subtypeName, supertypeName⟩ environment extension
--/
-initialize superTypesExt: EnvExtension (List SuperType) ← registerEnvExtension (pure [])
-initialize subfunctionExt: EnvExtension (List (Name × Name)) ← registerEnvExtension (pure [])
+  Registries, persisted in `.olean` files so that sums and composed functions can be
+  used from other files:
 
-def addSuperType (n: Name) (t: Expr) (cs: List TracedConstructor): MetaM Unit := do
-  let env ← getEnv
-  setEnv <| EnvExtension.modifyState superTypesExt env (λ rs ↦ (SuperType.mk n t cs) :: rs)
+  * `superTypesExt`: the type sums declared with `inductive T := A |+ B`;
+  * `subfunctionExt`: ⟨constituent function, composed function⟩ pairs declared with
+    `fn`.
+-/
+initialize superTypesExt: SimplePersistentEnvExtension SuperType (List SuperType) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun s e => e :: s
+    addImportedFn := fun as => as.foldl (fun s a => a.toList ++ s) [] }
+
+initialize subfunctionExt: SimplePersistentEnvExtension (Name × Name) (List (Name × Name)) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun s e => e :: s
+    addImportedFn := fun as => as.foldl (fun s a => a.toList ++ s) [] }
+
+def addSuperType (t: Expr) (cs: List TracedConstructor): MetaM Unit :=
+  modifyEnv (superTypesExt.addEntry · (SuperType.mk t cs))
+
+def getSuperTypes [Monad m] [MonadEnv m]: m (List SuperType) := do
+  return superTypesExt.getState (← getEnv)
 
 def findSuperType (t: Expr): MetaM (Option SuperType) := do
-  let env ← getEnv
-  let s := EnvExtension.getState superTypesExt env
-  s.findM? λ x ↦ do
-    let r ← isDefEq x.type t
-    --logInfo m!"matching {x.type} with {t} - {r}"
-    return r
+  (← getSuperTypes).findM? λ x ↦ isDefEq x.type t
 
+/-- The sum whose type is the constant `n`. -/
+def findSuperTypeByName [Monad m] [MonadEnv m] (n: Name): m (Option SuperType) := do
+  return (← getSuperTypes).find? (·.type.constName? == some n)
+
+def getSubFunctions [Monad m] [MonadEnv m]: m (List (Name × Name)) := do
+  return subfunctionExt.getState (← getEnv)
 
 def getExplicitParamTypes (e: Expr): (List Expr × Expr) :=
   match e with
@@ -55,16 +92,6 @@ def isRecursiveConstructor(c: TracedConstructor): Bool :=
       let (as, r) := getExplicitParamTypes t
       as.any λ a ↦ sameHead a r
 
-class SubType (tSub tSuper: Type) extends Coe tSub tSuper
-
-instance PolySubType {α: Type → Type} {β γ: Type} [i: SubType β γ] [f: Functor α] : SubType (α β) (α γ) where
-  coe x := f.map i.coe x
-
-structure Binding where
-  name: Name
-  type: TSyntax `term
-  bi:   BinderInfo
-
 def constantInfo2Constructor (ci': Option ConstantInfo): TermElabM Constructor := do
   match ci' with
   | some ci =>
@@ -72,15 +99,6 @@ def constantInfo2Constructor (ci': Option ConstantInfo): TermElabM Constructor :
       let n := dite (cs ≠ []) (λ ne ↦ List.getLast cs ne) (λ _ ↦ Name.anonymous)
       return (Constructor.mk n ci.type)
   | _ => throwError "not a ConstantInfo object"
-
-def discardReturnType (e: Expr): Option Expr :=
-  match e with
-  | .forallE n t b bi =>
-        let o := discardReturnType b
-        match o with
-        | some e' => some (.forallE n t e' bi)
-        | none => t
-  | _ => none
 
 def fillinBVars (e: Expr) (bvars: Array Name) : Expr :=
   e.replace λ e' ↦
@@ -92,21 +110,6 @@ def fillinBVars (e: Expr) (bvars: Array Name) : Expr :=
           none
     | _ => none
 
-def genBinder (b: Binding): TermElabM (TSyntax `Lean.Parser.Term.bracketedBinder) := do
-  let t := b.type
-  if b.bi.isImplicit then
-    `(bracketedBinder| {$(mkIdent b.name) : $t})
-  else
-    `(bracketedBinder| ($(mkIdent b.name) : $t))
-
-def genBindings: List Binding → TermElabM (TSyntaxArray `Lean.Parser.Term.bracketedBinder)
-| []       => return #[]
-| b :: bs' => do
-    let h ← genBinder b
-    let t ← genBindings bs'
-    let all:TSyntaxArray `Lean.Parser.Term.bracketedBinder := TSyntaxArray.mk (h :: t.toList).toArray
-    return all
-
 def getInductiveVal(typ: Name): TermElabM InductiveVal := do
   let env ← getEnv
   let i := env.find? typ
@@ -114,34 +117,69 @@ def getInductiveVal(typ: Name): TermElabM InductiveVal := do
   | some j  => return j.inductiveVal!
   | _       => throwError m!"{typ} is not an inductive value."
 
-def getTypeName: Expr → Name
-| .const c _        => c
-| .fvar v           => v.name
-| .app f _          => getTypeName f
-| .forallE _ _ b _  => getTypeName b
-| _                 => Name.anonymous
-
-def mkInstantiatedType (t: TSyntax `term): List Ident → TermElabM (TSyntax `term)
-| [] => return t
-| n :: ns' => do
-    let r ← `($t $n)
-    mkInstantiatedType r ns'
-
 def toParams
   (e: Expr)
   (bvars: Array Name)
   (ignoreImplicit: Bool := true) :
-TermElabM (List Binding × Expr) := do
+TermElabM (List (Name × Expr × BinderInfo) × Expr) := do
   match e with
   | .forallE n t b bi => do
     let bvars' := if bi.isImplicit then bvars else bvars.insertIdx 0 n
     let b' ← toParams b bvars'
-    let id := n --mkIdent n --(← mkFreshUserName `x)
-    let t' ← PrettyPrinter.delab (fillinBVars t bvars)
     let r :=
       if ignoreImplicit && bi.isImplicit then
         b'
       else
-        ⟨ ⟨id, t', bi⟩ :: b'.fst, fillinBVars b bvars'⟩
+        ⟨ ⟨n, fillinBVars t bvars, bi⟩ :: b'.fst, fillinBVars b bvars'⟩
     return r
   | _ => return ⟨ [], fillinBVars e bvars⟩
+
+/-- A name usable as a plain identifier in generated syntax: `n` itself if it is an
+accessible atomic name not in `used`, otherwise `n` (or `base`) with a numeric suffix. -/
+def saneName (n: Name) (used: Array Name) (base: Name := `x): Name := Id.run do
+  let ok (n: Name) := !n.isAnonymous && !n.hasMacroScopes && !n.isInternal &&
+    n.isAtomic && !used.contains n && n != `_
+  if ok n then return n
+  let n' := n.eraseMacroScopes
+  let base := if !n'.isAnonymous && !n'.isInternal && n'.isAtomic && n' != `_ then n' else base
+  if ok base then return base
+  let mut i := 1
+  while !ok (base.appendIndexAfter i) do i := i + 1
+  return base.appendIndexAfter i
+
+/-- Like `forallTelescope`, but every bound variable gets a distinct, accessible user
+name (avoiding `used`), so that delaborated terms mentioning them can be pasted into
+generated syntax next to binders of the same names. -/
+def namedTelescope {n: Type → Type} [Monad n] [MonadControlT MetaM n] [MonadLiftT MetaM n]
+    (type: Expr) (used: Array Name)
+    (k: Array Expr → Expr → n α) (maxArgs: Option Nat := none): n α :=
+  go 10000 type #[] used
+where
+  go (fuel: Nat) (type: Expr) (xs: Array Expr) (used: Array Name): n α := do
+    match fuel with
+    | 0 => k xs type
+    | fuel + 1 =>
+      if maxArgs == some xs.size then return ← k xs type
+      match ← (whnfR type : MetaM Expr) with
+      | .forallE n d b bi =>
+          let n' := saneName n used
+          withLocalDecl n' bi d λ x ↦
+            go fuel (b.instantiate1 x) (xs.push x) (used.push n')
+      | type => k xs type
+
+/-- Replace constants by name (keeping their universe levels). -/
+def renameConsts (e: Expr) (m: List (Name × Name)): Expr :=
+  e.replace λ e' ↦ match e' with
+    | .const n us => (m.lookup n).map (Expr.const · us)
+    | _ => none
+
+/-- The renaming that maps each constituent of the sum `s` (and its constructors) to
+the sum (and its constructors). -/
+def SuperType.nameMap (s: SuperType): List (Name × Name) := Id.run do
+  let some st := s.type.constName? | return []
+  let mut m := s.sources.map (·, st)
+  for c in s.cs do
+    m := (c.source.name ++ c.name, st ++ c.name) :: m
+  return m
+
+end LeanToolkit

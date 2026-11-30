@@ -1,4 +1,6 @@
 -- This module serves as the root of the `LeanToolkit` library.
 -- Import modules here that should be built as part of the library.
-import LeanToolkit.TypeSum
-import LeanToolkit.FnSum
+module
+
+public import LeanToolkit.TypeSum
+public import LeanToolkit.FnSum
