@@ -76,7 +76,7 @@ fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := P
 
 The sums and composed functions are recorded in persistent environment extensions, so
 a sum declared in one file can be composed over in another.  The commands add the
-tokens `fnsum`, `|+` and `enum`; in a module, a private `import LeanToolkit` keeps
+tokens `fnsum`, `|+`, `enum`, `datalog`, `:-` and `back_chaining`; in a module, a private `import LeanToolkit` keeps
 them from leaking to the module's importers (the `SubType` class lives in
 `LeanToolkit.Common`, which can be imported publicly).
 
@@ -104,3 +104,41 @@ Further classes can be derived after `deriving`; a private type gets a private i
 `[Enumerable α] [DecidableEq α] : FinEnum α := FinEnum.ofNodupList Enumerable.all
 Enumerable.complete Enumerable.nodup` gives `FinEnum` (hence `Fintype` and `Finite`)
 for every enumeration.
+
+### Datalog
+
+`LeanToolkit.Datalog` (also imported by `LeanToolkit`) provides the `datalog` command,
+from [LDatalog](https://github.com/qualgebra/LDatalog) (without its Mathlib examples):
+
+```lean
+import LeanToolkit.Datalog
+
+datalog {
+  /-- The edges of a graph. -/
+  relation edge(x : String, y : String).
+  relation path(x : String, y : String).
+
+  f1: edge("a", "b").
+  f2: edge("b", "c").
+  r1: path(x, y) :- edge(x, y).
+  r2: path(x, z) :- path(x, y), edge(y, z).
+
+  q0: path("a", "c")?
+  q1: path("b", m?)?
+}
+```
+
+* `relation R(x₁ : T₁, …).` declares `R : T₁ → … → Prop`, an inductive predicate with one
+  constructor per fact or rule whose head is `R`, named by its label (`path.r1`): the
+  least relation closed under its rules, with an induction principle; no axioms are
+  added.  The variables of a clause become implicit arguments of its constructor; a
+  premise is an atom `R(t₁, …)` or a side condition `(p)`; an argument that is the same
+  variable everywhere is promoted to a parameter; relations depending on later ones are
+  mutual; relations and clauses can have doc comments.
+* `q: R(t₁, …)?` proves `R t₁ …` by backward chaining (`solve_by_elim`) over the facts
+  and rules and the lemmas listed in `use l₁, … .`, as the theorem `q`; identifiers ending
+  in `?` are unknowns solved by the search.
+* `LeanToolkit.BackChain` provides `back_chaining l₁ … lₙ`, the search as a tactic,
+  closing side goals with `simp`.
+
+Tests: `Test/datalog.lean`.
