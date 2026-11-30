@@ -3,11 +3,15 @@
 --
 --  Summing up functions over the constituents of a type sum.
 --
---    fn f binders* : type := f₁ |+ … |+ fₙ  alts*
+--    fnsum f binders* : type := f₁ |+ … |+ fₙ  alts*
 --
 --  defines `f` over the sum `S := T₁ |+ … |+ Tₙ` by pattern matching on its first
 --  explicit argument of type `S` (the discriminant, at any position).  Each `fᵢ` is a
---  function over `Tᵢ` with the same type, up to `Tᵢ ↦ S`.
+--  function over `Tᵢ` whose arguments are some of those of `f`, in the same order and
+--  with the same types up to `Tᵢ ↦ S` (and the same explicitness), and whose result
+--  type is that of `f`.  E.g. a propositional `Sat (L : S → Set P) : S → T₁ P → Prop`
+--  composes into `Sat (R : S → S → Prop) (L : S → Set P) : S → S P → Prop`.  The
+--  arguments that `fᵢ` does not take are passed along unchanged in its recursive calls.
 --
 --  The alternatives `alts` (`| pattern => rhs`, matching the discriminant) come first;
 --  the cases of the constructors they do not cover entirely (with a pattern whose
@@ -59,7 +63,31 @@ structure Fn where
   type: Expr
   disc: Nat
   source: Name
+  /-- for each argument of the function: the position of the composed function's
+  argument it is, and whether it is explicit -/
+  args: Array (Nat × Bool) := #[]
   deriving Inhabited
+
+/-- How the arguments of the function type `t` are taken from the arguments `xs` of the
+composed function, whose result type (after `xs`) is `ret`: for each argument of `t`,
+the position in `xs` of an argument with the same type and explicitness, in increasing
+order, and whether it is explicit; `none` if there is no such choice or the result types
+differ. -/
+partial def matchArgs (t: Expr) (xs: Array Expr) (ret: Expr):
+    MetaM (Option (Array (Nat × Bool))) :=
+  go t 0 #[]
+where
+  go (t: Expr) (j: Nat) (acc: Array (Nat × Bool)): MetaM (Option (Array (Nat × Bool))) := do
+    match ← whnfR t with
+    | .forallE _ d b bi =>
+      for h: k in [j:xs.size] do
+        let xd ← xs[k].fvarId!.getDecl
+        if xd.binderInfo.isExplicit == bi.isExplicit then
+          if ← isDefEq d xd.type then
+            if let some r ← go (b.instantiate1 xs[k]) (k + 1) (acc.push (k, bi.isExplicit)) then
+              return some r
+      return none
+    | t => if ← isDefEq t ret then return some acc else return none
 
 /-- The position of the first explicit argument whose type is an application of one of
 the inductive types accepted by `target`, and that type. -/
@@ -96,7 +124,7 @@ the discriminant among them. -/
 def genAlt (inline: Bool) (rec: Name) (recType: Expr) (s: SuperType) (subs: List (Name × Name))
     (xs: Array Expr) (disc: Nat) (f: Fn) (c: TracedConstructor):
     TermElabM (TSyntax ``matchAlt) := do
-  let some st := s.type.constName? | throwError "fn: bad sum type {s.type}"
+  let some st := s.type.constName? | throwError "fnsum: bad sum type {s.type}"
   let subC := c.source.name ++ c.name
   let compC := st ++ c.name
   let subInfo ← getConstInfoCtor subC
@@ -111,10 +139,9 @@ def genAlt (inline: Bool) (rec: Name) (recType: Expr) (s: SuperType) (subs: List
     let subTerm ← mkCtorTerm subC subInfo.numParams fieldNames
     if !inline then
       -- `@f _ … x … (@Tᵢ.c _ ys) …`
-      let args ← (Array.range xs.size).mapM λ j ↦ do
+      let args ← f.args.mapM λ (j, explicit) ↦ do
         if j == disc then return subTerm
-        let d ← xs[j]!.fvarId!.getDecl
-        if d.binderInfo.isExplicit then return (mkIdent d.userName : Term)
+        if explicit then return (mkIdent (← xs[j]!.fvarId!.getDecl).userName : Term)
         `(_)
       let rhs ← `(@$(mkIdent f.name) $args*)
       `(matchAltExpr| | $pat => $rhs)
@@ -122,21 +149,34 @@ def genAlt (inline: Bool) (rec: Name) (recType: Expr) (s: SuperType) (subs: List
       -- inline `f`'s own case for `c`, turning calls to `f` into calls to `rec`
       let fInfo ← getConstInfo f.name
       let some eqn ← getUnfoldEqnFor? f.name (nonRec := true)
-        | throwError "fn: {f.name} has no unfolding equation (is it a theorem?); \
+        | throwError "fnsum: {f.name} has no unfolding equation (is it a theorem?); \
             give the {c.name} case explicitly"
       let fLevels := fInfo.levelParams.map mkLevelParam
       let ctorApp := mkAppN (mkConst subC us) (params ++ ys)
-      let args := xs.set! disc ctorApp
+      let args := f.args.map λ (j, _) ↦ if j == disc then ctorApp else xs[j]!
       let eqT ← instantiateForall (← inferType (mkConst eqn fLevels)) args
       let some (_, _, rhs) := eqT.eq?
-        | throwError "fn: unexpected unfolding equation {eqT}"
+        | throwError "fnsum: unexpected unfolding equation {eqT}"
       -- reduce the `match`es on the constructor, wherever they are in the body
       let rhs ← Meta.transform rhs.headBeta (post := λ e ↦ do
         match ← reduceMatcher? e with
         | .reduced e' => return .visit e'.headBeta
         | _ => return .continue)
       withLocalDeclD rec recType λ recV ↦ do
-        let rhs := rhs.replace λ e ↦ if e.isConstOf f.name then some recV else none
+        -- a call `f a₁ … aₖ` becomes a call of the composed function, with the arguments
+        -- that `f` does not take passed along unchanged
+        let k := f.args.size
+        let rhs ← Meta.transform rhs (post := λ e ↦ do
+          if e.getAppFn.isConstOf f.name && e.getAppNumArgs ≥ k then
+            let as := e.getAppArgs
+            let mut full := xs
+            for h: i in [:k] do full := full.set! f.args[i].1 as[i]!
+            return .done (mkAppN (mkAppN recV full) (as.extract k as.size))
+          return .continue)
+        let rhs ← if (rhs.find? (·.isConstOf f.name)).isNone then pure rhs
+          else if f.args.map (·.1) == Array.range xs.size then
+            pure (rhs.replace λ e ↦ if e.isConstOf f.name then some recV else none)
+          else throwError "fnsum: {f.name} is not fully applied in its case for {c.name}"
         let rhs := renameConsts rhs subs
         let rhsStx ← delabPortable rhs
         `(matchAltExpr| | $pat => $rhsStx)
@@ -204,17 +244,18 @@ def elabFn (mods: TSyntax ``declModifiers) (d: Ident) (sig': TSyntax ``optDeclSi
   for f in fnames do addFnPair f full
 
   if let [f] := fnames then
-    -- a single function: copy it at the new type
-    let body ← liftTermElabM <| delabPortable (← getConstInfo f).value!
-    elabCommand (← `($mods:declModifiers def $d : $sig := $body))
-    return
+    if let .defnInfo info ← getConstInfo f then
+      -- a single definition: copy it at the new type
+      let body ← liftTermElabM <| delabPortable info.value
+      elabCommand (← `($mods:declModifiers def $d : $sig := $body))
+      return
 
   let cmd ← liftTermElabM do
     let expectedType ← instantiateMVars (← elabType sig)
     let headerCount ← countBinders params
     let sums ← getSuperTypes
     let some (disc, st) ← findDisc expectedType (λ n ↦ sums.any (·.type.constName? == some n))
-      | throwError "fn: no argument of {expectedType} is a type sum"
+      | throwError "fnsum: no argument of {expectedType} is a type sum"
     let some s ← findSuperTypeByName st | throwError "Type {st} is not a super-type."
 
     -- the constituent functions, and their discriminants
@@ -226,27 +267,29 @@ def elabFn (mods: TSyntax ``declModifiers) (d: Ident) (sig': TSyntax ``optDeclSi
     let subFns := subFns.map λ (g, h) ↦
       (g, (subFns.find? λ (g', h') ↦ g' == g && mentioned.contains h').map (·.2) |>.getD h)
     let nameMap := s.nameMap ++ instSubs ++ subFns
-    let fns ← fnames.mapM λ f ↦ do
-      let t := (← getConstInfo f).type
-      let some (i, src) ← findDisc t (s.sources.contains ·)
-        | throwError "fn: {f} does not take an argument of a constituent of {st}"
-      if !(← isDefEq (renameConsts t nameMap) expectedType) then
-        throwError "Incompatible function types {t} and {expectedType}."
-      return Fn.mk f t i src
 
-    namedTelescope expectedType #[lhs] λ xs _ ↦ do
-      if disc != (fns.head!).disc then
-        throwError "fn: the discriminant of {fns.head!.name} is not at the same position"
+    namedTelescope expectedType #[lhs] λ xs retT ↦ do
+      let fns ← fnames.mapM λ f ↦ do
+        let t := (← getConstInfo f).type
+        let some (i, src) ← findDisc t (s.sources.contains ·)
+          | throwError "fnsum: {f} does not take an argument of a constituent of {st}"
+        let some args ← matchArgs (renameConsts t nameMap) xs retT
+          | throwError "Incompatible function types:{indentExpr t}\nand{indentExpr expectedType}\n\
+              The arguments of {f} must be some of those of {lhs}, in the same order, and \
+              its result type that of {lhs}."
+        if args[i]?.map (·.1) != some disc then
+          throwError "fnsum: the discriminant of {f} is not that of {lhs}"
+        return { name := f, type := t, disc := i, source := src, args := args : Fn }
       for h: j in [headerCount:xs.size] do
         unless (← xs[j].fvarId!.getDecl).binderInfo.isExplicit do
-          throwError "fn: implicit arguments must be named before the colon"
+          throwError "fnsum: implicit arguments must be named before the colon"
       -- the cases not given by the alternatives are generated: inlined from a
       -- definition's unfolding equation, or (for a theorem) a call
       let (covered, catchAll) ← coveredCtors (s.cs.map (·.name)) as
       let cs := if catchAll then [] else s.cs.filter (·.name ∉ covered)
       let alts ← cs.toArray.mapM λ c ↦ do
         let some f := fns.find? (·.source == c.source.name)
-          | throwError "fn: no function for the constructors of {c.source.name}"
+          | throwError "fnsum: no function for the constructors of {c.source.name}"
         let hasEqn := (← getUnfoldEqnFor? f.name (nonRec := true)).isSome
         genAlt (hasEqn || isRecursiveConstructor c) lhs expectedType s nameMap xs disc f c
       -- the alternatives given by hand come first: the generated cases complete them
@@ -264,9 +307,9 @@ def elabFn (mods: TSyntax ``declModifiers) (d: Ident) (sig': TSyntax ``optDeclSi
         `($mods:declModifiers def $d $params:bracketedBinder* : $ret := $body)
   elabCommand cmd
 
-syntax (name := fnCmd) declModifiers "fn " ident optDeclSig " := " functions altT* : command
+syntax (name := fnCmd) declModifiers "fnsum " ident optDeclSig " := " functions altT* : command
 
-/-- `mods fn d sig := fs alts*`, by position (`fn` is at position 1). -/
+/-- `mods fnsum d sig := fs alts*`, by position (`fnsum` is at position 1). -/
 @[command_elab fnCmd] def elabFnCmd : CommandElab := λ stx ↦
   elabFn ⟨stx[0]⟩ ⟨stx[2]⟩ ⟨stx[3]⟩ ⟨stx[5]⟩ (stx[6].getArgs.map (⟨·⟩))
 

@@ -40,16 +40,23 @@ import LeanToolkit
 inductive Formula := Prop'.Formula |+ Temp.Formula
   deriving DecidableEq
 
-fn Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := Prop'.Sat |+ Temp.Sat
+fnsum Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := Prop'.Sat |+ Temp.Sat
 ```
 
 * `inductive T sig? := A |+ B | extra… deriving …` sums the inductive types `A` and `B`
   (which may take type parameters and indices), keeping their constructors' doc
-  comments, and generates `SubType A T` coercions and `CoeDep` coercions back from
-  each constructor.  Declaration modifiers (a doc comment, attributes, visibility) go
+  comments and field names, and generates `SubType A T` coercions and `CoeDep`
+  coercions back from each constructor.  A sum can itself be a constituent of another
+  sum (e.g. `Prop'.Formula |+ Temporal.Formula` with `Temporal.Formula := Past.Formula
+  |+ Future.Formula`).  Declaration modifiers (a doc comment, attributes, visibility) go
   on `T`.
-* `fn f binders* : type := f₁ |+ f₂ alts*` defines `f` by matching on its first explicit
-  argument whose type is a sum (the discriminant, at any position).  The alternatives
+* `fnsum f binders* : type := f₁ |+ f₂ alts*` defines `f` by matching on its first
+  explicit argument whose type is a sum (the discriminant, at any position).  The
+  arguments of each `fᵢ` must be some of those of `f`, in the same order, with the same
+  types (up to the sum) and explicitness, and its result type that of `f`: e.g. a
+  propositional `Sat (L : S → Set P) : S → Prop'.Formula P → Prop` composes into a CTL
+  `Sat (R : S → S → Prop) (L : S → Set P) : S → Formula P → Prop`, and the arguments
+  that `fᵢ` does not take are passed along unchanged in its recursive calls.  The alternatives
   `alts` (`| pattern => rhs`, in which the arguments named in `binders` are in scope)
   come first; the cases of the constructors they do not cover entirely (with a pattern
   whose arguments are all variables or `_`) are then generated from the `fᵢ`, so an
@@ -59,10 +66,10 @@ fn Sat {P : Type} (σ : Nat → P → Prop) : Nat → Formula P → Prop := Prop
   must be `@[expose]`d to be composed from another module.  A theorem `fᵢ` (no
   unfolding equation) is called in the cases of the non-recursive constructors; the
   recursive ones must be given in `alts`.  A function into `Prop` is declared as a
-  theorem.  (`fn` replaces the former `fnRec`.)
+  theorem.  (`fnsum` replaces the former `fn` and `fnRec`.)
 
 The sums and composed functions are recorded in persistent environment extensions, so
 a sum declared in one file can be composed over in another.  The commands add the
-tokens `fn` and `|+`; in a module, a private `import LeanToolkit` keeps
+tokens `fnsum` and `|+`; in a module, a private `import LeanToolkit` keeps
 them from leaking to the module's importers (the `SubType` class lives in
 `LeanToolkit.Common`, which can be imported publicly).

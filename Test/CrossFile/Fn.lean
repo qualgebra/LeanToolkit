@@ -7,7 +7,7 @@ public import Test.CrossFile.Sum
 
 namespace test.crossFile
 
-fn Expr.eval : Expr → Nat := Arith.eval |+ Cond.eval
+fnsum Expr.eval : Expr → Nat := Arith.eval |+ Cond.eval
 
 example : Expr.eval (.ite (.num 0) (.num 1) (.add (.num 2) (.num 3))) = 5 := by decide
 example : Expr.eval (.ite (.num 7) (.num 1) (.num 2)) = 1 := by decide
